@@ -1,7 +1,7 @@
 # Ghidra project (binary DBs, regenerated locally — not source of truth)
 ghidra_project/
 
-# Firmware you supply (see README.md "Firmware you supply"); default dir, overridable
+# Firmware you supply (see EMULATOR_AND_SDK.md "Firmware you supply"); default dir, overridable
 # with $ICOM_FW_DIR. Never commit Icom firmware/manuals.
 /firmware
 
@@ -11,6 +11,10 @@ scratch/
 *.dat
 *.ttf
 !tools/**/*.dat
+
+# Sources by others and built files (README.md, "Building")
+/deps
+/out
 
 # Python
 __pycache__/

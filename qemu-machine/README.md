@@ -53,6 +53,16 @@ Measured with `tools/bench_boot.py`.
     `mic-`, `fmt-` and `fmt-r-`. A device reset rewinds files but keeps the settings.
   - Verified with `tools/audio_stimulus_check.py FILE [--runtime] [--gain G]`: the file arrives in
     the 48 kHz ring sample-accurately at unity gain (details in README-history.md).
+  - Off by default: `RZA1H_OSTM_INTERVAL=1` restarts OSTM0 every millisecond, as Icom sets it up;
+    a larger number also delays each reading by up to that many counts. `RZA1H_DSP_MUTE=1` lets the
+    DSP's mute silence the received audio (DX_REC L) too, not only the speaker.
+  - Off by default: `RZA1H_DSP_MIC=1` gives the CPU the microphone on DX_REC R at 5.1307 times
+    the mic source while command 0x00 bit 2 is set (the mic muted for the transmitter), as the
+    mic patch does (`sdk/loader/dsp_mic.s`); the transmitter feed (DR_AF R) is unchanged. Fixed gain at the
+    firmware's standard 0x4a word; no ramp, delay or band-pass of the real patch.
+  - Output: `RZA1H_AF_OUT_FILE=path` (`run_gui.py --out-file`) records DR_AF to a 48 kHz stereo
+    WAV, L = speaker, R = to the transmitter. The content is
+    8 kHz audio, one sample then five zeros: keep every 6th frame or low-pass at 3.6 kHz.
   - `tools/run_gui.py --af-file/--fmt-file/--mic-file SPEC` passes the knobs through, and
     `--qmp PATH` opens a second QMP socket for `qom-set` while the window runs.
   - **RTTY decodes to text** (2026-09-25). The fake DSP's FSK demodulator (`src/ssif.c`)
@@ -117,12 +127,12 @@ Measured with `tools/bench_boot.py`.
   and the CI-V/frequency/band-switch-latch path are all working — see the peripheral table below
   for what backs each one.
 
-**Open / next**: the same SD update on real hardware (`sdk/roadmap.md` Phase 0, now fully
-rehearsed in the emulator), a custom-code hook, the `-icount` SD stall above, and PWRK power-off. DSP-side static code analysis is done (`notes/dsp-protocol.md`,
+**Open / next** (the same SD update has since worked on one real radio, 30 December 2026): a custom-code hook, the `-icount` SD stall above, and PWRK power-off. DSP-side static code analysis is done (`notes/dsp-protocol.md`,
 `notes/civ-dsp-fpga-catalogue.md`); the CI-V `27 00` scope-waveform output and fixed-mode
-(VFO-offset) scope behaviour are not yet checked. TX audio playback (DR_AF) and the DX_FMT
-decoders are unexercised — there's no front-panel key-injection-driven recorder/voice-memory
-test yet.
+(VFO-offset) scope behaviour are not yet checked. TX audio playback (DR_AF) was exercised by hand
+on 2026-12-24: voice memory T1 recorded from `--mic-file`, previewed and transmitted from the front
+panel, captured with `--out-file`; and an app's own audio on DR_AF R (`sdk/loader/tx.c`).
+There's no tracked script for either yet. The DX_FMT decoders are unexercised.
 
 Older status entries and the full session-by-session narrative: [README-history.md](README-history.md).
 
@@ -141,7 +151,7 @@ Older status entries and the full session-by-session narrative: [README-history.
 | SCIF0-7 (UART) | `scif.c` | Real TX (baud-rate-accurate pacing) with per-channel level-triggered TXI; real RXI backing two virtual responders — a front-panel one on channel 3, a DSP-link one on channel 5. Per-channel bus logger: `RZA1H_DEBUG=scif<N>` |
 | IF-DSP behind SCIF5 | `fake_dsp.c` | Behavioural model built from the DSP's own code: per-opcode state, the 7 class-tagged TX slots, identity replies from the version tags, realistic 2-frame command latency. `RZA1H_DEBUG=dsp` |
 | FPGA behind RSPI2 | `fake_fpga.c` | Behavioural model of the band-scope sweep protocol: 7-byte register file, 475-sample sweep reply, sweep-rate knobs (`RZA1H_FPGA_SWEEP_HZ`/`_FLOOR`/`_SIGNALS`). `RZA1H_DEBUG=fpga` |
-| SSIF0/1 (DSP audio, I2S) | `ssif.c` | Real register model (SSISR.IIRQ, FIFO data regs); RX content is the fake DSP's synthetic tone/noise or a stimulus file (`RZA1H_AF_FILE`, QOM `/machine/ssif`), TX (DR_AF) logged as peak levels. `RZA1H_DEBUG=ssif` |
+| SSIF0/1 (DSP audio, I2S) | `ssif.c` | Real register model (SSISR.IIRQ, FIFO data regs); RX content is the fake DSP's synthetic tone/noise or a stimulus file (`RZA1H_AF_FILE`, QOM `/machine/ssif`), TX (DR_AF) logged as peak levels and optionally recorded to a WAV (`RZA1H_AF_OUT_FILE`). `RZA1H_DEBUG=ssif` |
 | RX-8803LC RTC | `rx8803.c` | Real RIIC1 I2C slave; backs `body.bin`'s live idle-state RTC traffic |
 | SPIBSC0 + boot flash | `spibsc.c` | XIP ROM plus manual SPI mode: WREN/RDSR/WRSR/RDID/read/page program/4K,64K,chip erase on an EN25Q64 model; optional save-file |
 | WDT | `wdt.c` | Keyed WTCSR/WTCNT/WRCSR, overflow → system reset with RSTE, WOVF survives the reset |
@@ -242,8 +252,8 @@ branches; OpenVG rendering (the main screen fully draws); the fake FPGA (band sc
 system-tick fix that took boot from 97 s to 8 s wall.
 
 **Open:**
-1. **Phase 0 on real hardware** — the firmware's own SD updater installs and boots a modified
-   image in the emulator (see Status); the `-icount` stall on heavy SD mounts is still open.
+1. The `-icount` stall on heavy SD mounts. (Phase 0, the firmware's own SD updater installing and booting a modified
+   image, works in the emulator, see Status, and has worked on one real radio, 30 December 2026.)
 2. The CI-V `27 00` scope-waveform output and fixed-mode (VFO-offset) scope behaviour are not yet
    checked against the fake FPGA.
 3. **SD card drops out during Save + Load Setting.** The firmware shows "SD Card was removed.".
@@ -254,5 +264,8 @@ system-tick fix that took boot from 97 s to 8 s wall.
 4. **A one-off hang after a CI-V band change** (`05` to 7.1 MHz) with `--icount off`: the
    waterfall kept scrolling, but CI-V and the UI stopped. Not reproduced in 16 further band-change
    rounds, with or without the sweep's RAM markers. Not investigated.
-5. TX audio playback (DR_AF) and the DX_FMT decoders are unexercised — needs recorder or
-   voice-memory playback driven from the front panel.
+5. TX audio playback (DR_AF) works, L from a voice-memory preview and R from T1 and from
+   an app (2026-12-24), but has no tracked regression test. L has many repeated and
+   some skipped 0.75 ms blocks (cause unknown). The DX_FMT decoders are unexercised. Voice TX is refused until Band Edge Beep (CI-V `1a 05 00 24`) is moved
+   off 3, "ON (User) & TX Limit": the emulated EEPROM has no user band edges. Sent early in the
+   boot, the command can be acknowledged and still not take effect: read it back.

@@ -52,6 +52,8 @@ typedef struct FakeDsp {
  * 4 RTTY, 5 RTTY-R, 0x0a AM, 0x0c FM; 0xff = none yet). A global because the DSP's audio side
  * lives in ssif.c (the RTTY demodulator driving the RTD pin reads it). */
 extern uint8_t fake_dsp_mode;
+/* Command 0x00 as last applied: bit 10 = received audio on, bit 11 = DX_FMT on, bit 23 = transmitting. */
+extern uint32_t fake_dsp_cmd0;
 
 void fake_dsp_reset(FakeDsp *d);
 /* A complete command word from the CPU (already un-bit-reversed). */

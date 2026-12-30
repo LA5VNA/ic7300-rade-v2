@@ -9,6 +9,11 @@
 #include "runtime_internal.h"
 
 struct hb_coro { void *sp; };
+#ifdef __ARM_FP
+#define FRAME_WORDS 28
+#else
+#define FRAME_WORDS 10
+#endif
 
 void hb_coro_switch(struct hb_coro *from, struct hb_coro *to);
 
@@ -76,11 +81,12 @@ void hb_runtime_start(struct hb_loader_api *api)
         return;
     g_api = api;
 
-    /* Initial frame for hb_coro_switch's pop {r4-r12, lr}: zeros, then lr = trampoline. */
-    uint32_t *sp = (uint32_t *)((uintptr_t)__hb_stack_top - 10 * sizeof(uint32_t));
-    for (int i = 0; i < 9; i++)
+    /* Initial frame for hb_coro_switch: zeros (r4-r12; FPSCR and d8-d15 too in --fpu apps), then
+     * lr = trampoline. */
+    uint32_t *sp = (uint32_t *)((uintptr_t)__hb_stack_top - FRAME_WORDS * sizeof(uint32_t));
+    for (int i = 0; i < FRAME_WORDS - 1; i++)
         sp[i] = 0;
-    sp[9] = (uint32_t)app_trampoline;
+    sp[FRAME_WORDS - 1] = (uint32_t)app_trampoline;
     g_app.sp = sp;
 
     run_slice();

@@ -1,6 +1,6 @@
 # IC-7300 firmware RE — session conventions
 
-- Orient from `README.md` (usage) and `notes/status.md` (RE scoreboard), then the relevant `notes/<topic>.md`. Read `*-history.md` / `archive/` only for "how did we get here".
+- Orient from `README.md` (RADE V2), `EMULATOR_AND_SDK.md` (usage) and `notes/status.md` (RE scoreboard), then the relevant `notes/<topic>.md`. Read `*-history.md` / `archive/` only for "how did we get here".
 - Notes: `X.md` holds current state (facts, living tables, open questions). Session narrative goes in `X-history.md`; fold only the delta into `X.md`. Move text into the history file instead of deleting it.
 - Verify claims (your own or a subagent's) against listings or live runs before recording them as confirmed.
 - Commit validated progress without asking.

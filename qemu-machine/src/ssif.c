@@ -40,7 +40,8 @@
  * RZA1H_RTTY_SHIFT (170 Hz), RZA1H_RTTY_SQUELCH (0.01 of full scale, tone amplitude).
  * The transitions land on DMA-block edges (0.75 ms), well inside a 22 ms bit.
  * What it receives: DR_AF L/R peak levels, logged once per second of emulated time when
- * non-zero (RZA1H_DEBUG=ssif).
+ * non-zero (RZA1H_DEBUG=ssif). RZA1H_AF_OUT_FILE=path also records DR_AF to a 48 kHz stereo
+ * WAV (L = speaker, R = to the transmitter), see SsifRecorder.
  *
  * Registers modelled: SSICR (stored; TEN bit1 / REN bit0), SSISR (IIRQ, bit 25, reads 1 while
  * the channel is idle -- the stop path, FUN_200604c4, waits for it), SSIFRDR/SSIFTDR as above.
@@ -106,12 +107,30 @@ typedef struct SsifSource {
 typedef struct SsifChannel {
     uint8_t regs[SSIF_CH_STRIDE];
     uint64_t rx_slot, tx_slot;   /* slot counters, even = L, odd = R */
+    uint64_t tx_last_ns;         /* when the last TX word came, see ssif_tx_align */
     double noise;
     uint32_t rng;
     int32_t tx_peak[2];
     uint64_t tx_words, tx_log_at;
     bool tx_seen;
 } SsifChannel;
+
+/*
+ * DR_AF recorder (RZA1H_AF_OUT_FILE=path): what the CPU sends to the DSP on SSIF0, written as a
+ * 48 kHz 16-bit stereo WAV -- left = speaker playback, right = audio to the transmitter. Each
+ * output frame is the mean of two 96 kHz link frames (the content is audio-band, well under
+ * 24 kHz). The header is rewritten once a second, so the file stays readable if QEMU is killed.
+ * Only frames the firmware actually sends are written: if the TX DMA stops, the file has a gap
+ * rather than silence.
+ */
+typedef struct SsifRecorder {
+    FILE *fp;
+    char *path;
+    int32_t pend[2];             /* the L/R words of the current 96 kHz frame */
+    int32_t acc[2];              /* sum of the first frame of an output pair */
+    int have_l, half;
+    uint64_t frames;             /* 48 kHz frames written */
+} SsifRecorder;
 
 /* Mark/space tone detector (see the file comment). */
 typedef struct SsifFskTone {
@@ -136,6 +155,7 @@ struct RZA1HSsifState {
     SsifChannel ch[SSIF_CHANNELS];
     SsifSource src[SSIF_SOURCES];
     bool fmt_follows_tone, fmt_follows_file;
+    SsifRecorder rec;
 };
 
 static const char *const ssif_source_names[SSIF_SOURCES] = { "af", "mic", "fmt", "fmt-r" };
@@ -460,6 +480,48 @@ static void ssif_fsk_sample(RZA1HSsifState *s, double x)
 }
 
 /* Next 24-bit left-justified word for this channel's RX slot. */
+/* RZA1H_DSP_MUTE=1: what the DSP program 1.07 does with command 0x00, found by running it: bit 10 clear takes
+ * DX_REC L down to exactly nothing as well as the speaker, DX_FMT L is silent unless bit 11 is set, and then
+ * 1.10 times DX_REC L whatever bit 10 says. Off by default: both sources always sound. */
+static double ssif_mute(RZA1HSsifState *s, SsifSource *src, double x)
+{
+    static int on = -1;
+    static double gain = 1;
+
+    if (on < 0) {
+        on = getenv("RZA1H_DSP_MUTE") && atoi(getenv("RZA1H_DSP_MUTE"));
+    }
+    if (!on) {
+        return x;
+    }
+    if (src == &s->src[0]) {     /* the DSP's ramp: 20 ms up, 10 ms down */
+        gain += fake_dsp_cmd0 & 0x400 ? 1 / (0.020 * SSIF_FRAME_HZ) : -1 / (0.010 * SSIF_FRAME_HZ);
+        gain = MIN(MAX(gain, 0), 1);
+        return x * gain;
+    }
+    return src == &s->src[2] ? (fake_dsp_cmd0 & 0x800 ? 1.10 * x : 0) : x;
+}
+
+/* RZA1H_DSP_MIC=1: the mic patch (sdk/loader/dsp_mic.s at 0x118325a0, jumped to from
+ * 0x1180b16c): while the firmware mutes the microphone for the transmitter (command 0x00
+ * bit 2), the DSP gives the CPU the microphone on DX_REC R at 0.7 x MIC GAIN x the
+ * pre-mute mic -- measured 5.1307 x the mic input at the firmware's standard 0x4a word
+ * (P[0x4a]=0x4a006480, byte1=0x64; linear over levels 0.05/0.1/0.2). Out0 (the
+ * transmitter feed) is untouched. No frame delay and no mic band-pass filter of the real
+ * patch. Off by default: DX_REC R = the mic source unchanged. */
+static double ssif_mic_knob(RZA1HSsifState *s, SsifSource *src, double x)
+{
+    static int on = -1;
+
+    if (on < 0) {
+        on = getenv("RZA1H_DSP_MIC") && atoi(getenv("RZA1H_DSP_MIC"));
+    }
+    if (on && src == &s->src[1] && (fake_dsp_cmd0 & 0x4)) {
+        return x * 5.1307;
+    }
+    return x;
+}
+
 static uint32_t ssif_rx_word(RZA1HSsifState *s, int n)
 {
     SsifChannel *c = &s->ch[n];
@@ -483,6 +545,8 @@ static uint32_t ssif_rx_word(RZA1HSsifState *s, int n)
         c->rng = c->rng * 1103515245u + 12345u;
         x += c->noise * (((c->rng >> 8) & 0xffff) / 32768.0 - 1.0);
     }
+    x = ssif_mute(s, src, x);
+    x = ssif_mic_knob(s, src, x);
     src->frames++;
     c->rx_slot++;
     x = MIN(MAX(x, -0.999999), 0.999999);
@@ -490,6 +554,105 @@ static uint32_t ssif_rx_word(RZA1HSsifState *s, int n)
         ssif_fsk_sample(s, x);
     }
     return (uint32_t)(int32_t)(x * 2147483392.0) & 0xffffff00u;
+}
+
+static void ssif_le16(uint8_t *p, uint16_t v)
+{
+    p[0] = v;
+    p[1] = v >> 8;
+}
+
+static void ssif_le32(uint8_t *p, uint32_t v)
+{
+    ssif_le16(p, v);
+    ssif_le16(p + 2, v >> 16);
+}
+
+/* Write (or rewrite) the 44-byte WAV header for the frames recorded so far. */
+static void ssif_rec_header(SsifRecorder *r)
+{
+    uint8_t h[44];
+    uint32_t data = r->frames * 4;
+
+    memcpy(h, "RIFF", 4);
+    ssif_le32(h + 4, 36 + data);
+    memcpy(h + 8, "WAVEfmt ", 8);
+    ssif_le32(h + 16, 16);
+    ssif_le16(h + 20, 1);            /* PCM */
+    ssif_le16(h + 22, 2);            /* stereo */
+    ssif_le32(h + 24, 48000);
+    ssif_le32(h + 28, 48000 * 4);
+    ssif_le16(h + 32, 4);
+    ssif_le16(h + 34, 16);
+    memcpy(h + 36, "data", 4);
+    ssif_le32(h + 40, data);
+    fseek(r->fp, 0, SEEK_SET);
+    fwrite(h, 1, sizeof(h), r->fp);
+    fseek(r->fp, 0, SEEK_END);
+    fflush(r->fp);
+}
+
+static void ssif_rec_open(SsifRecorder *r, const char *path, Error **errp)
+{
+    r->fp = fopen(path, "wb");
+    if (!r->fp) {
+        error_setg_errno(errp, errno, "RZA1H_AF_OUT_FILE: can't create %s", path);
+        return;
+    }
+    r->path = g_strdup(path);
+    ssif_rec_header(r);
+    info_report("ssif: recording DR_AF (L = speaker, R = to transmitter) to %s", path);
+}
+
+/* One SSIF0 TX word, slot 0 = L, 1 = R. */
+static void ssif_rec_word(SsifRecorder *r, int slot, uint32_t w)
+{
+    uint8_t out[4];
+
+    if (!r->fp) {
+        return;
+    }
+    r->pend[slot] = (int32_t)w >> 16;
+    if (slot == 0) {
+        r->have_l = 1;
+        return;
+    }
+    if (!r->have_l) {
+        return;                      /* a lone R word after a restart: wait for a whole frame */
+    }
+    r->have_l = 0;
+    if (!r->half) {
+        r->acc[0] = r->pend[0];
+        r->acc[1] = r->pend[1];
+        r->half = 1;
+        return;
+    }
+    r->half = 0;
+    ssif_le16(out, (int16_t)((r->acc[0] + r->pend[0]) / 2));
+    ssif_le16(out + 2, (int16_t)((r->acc[1] + r->pend[1]) / 2));
+    fwrite(out, 1, sizeof(out), r->fp);
+    if (++r->frames % 48000 == 0) {
+        ssif_rec_header(r);
+    }
+}
+
+/*
+ * Which slot a TX word lands in is set by the word select, not by counting words. The bring-up
+ * writes one lone zero word (0x2006005c), waits for word-select edges and only then starts the
+ * DMA, so a DMA block begins on L. Counting that lone word would swap L and R from then on.
+ * dmac.c moves a whole L/R block at one instant, so any gap of over a frame is a block start.
+ */
+static void ssif_tx_align(SsifChannel *c, SsifRecorder *rec)
+{
+    uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+
+    if (now - c->tx_last_ns > NANOSECONDS_PER_SECOND / SSIF_FRAME_HZ) {
+        c->tx_slot = 0;
+        if (rec) {
+            rec->have_l = 0;
+        }
+    }
+    c->tx_last_ns = now;
 }
 
 static void ssif_tx_word(SsifChannel *c, int n, uint32_t w)
@@ -543,6 +706,10 @@ static void rza1h_ssif_write(void *opaque, hwaddr offset, uint64_t value, unsign
     hwaddr off = offset % SSIF_CH_STRIDE;
 
     if (off == SSIF_SSIFTDR) {
+        ssif_tx_align(c, n == 0 ? &s->rec : NULL);
+        if (n == 0) {
+            ssif_rec_word(&s->rec, c->tx_slot & 1, value);
+        }
         ssif_tx_word(c, n, value);
         return;
     }
@@ -553,6 +720,9 @@ static void rza1h_ssif_write(void *opaque, hwaddr offset, uint64_t value, unsign
             rza1h_debug("ssif", "SSIF%d SSICR=%08x (TEN=%d REN=%d)", n, (uint32_t)value,
                         !!(value & SSICR_TEN), !!(value & SSICR_REN));
             c->rx_slot = c->tx_slot = 0;
+            if (n == 0) {
+                s->rec.have_l = 0;
+            }
         }
     }
     memcpy(&c->regs[off], &value, size);
@@ -705,6 +875,9 @@ static void rza1h_ssif_realize(DeviceState *dev, Error **errp)
             error_prepend(errp, "%s: ", file_env[i]);
             return;
         }
+    }
+    if (getenv("RZA1H_AF_OUT_FILE") && *getenv("RZA1H_AF_OUT_FILE")) {
+        ssif_rec_open(&s->rec, getenv("RZA1H_AF_OUT_FILE"), errp);
     }
 }
 

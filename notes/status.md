@@ -1,6 +1,6 @@
 # Project status
 
-Where the reverse-engineering stands. The top-level [README.md](../README.md) is the usage guide
+Where the reverse-engineering stands. [EMULATOR_AND_SDK.md](../EMULATOR_AND_SDK.md) is the usage guide
 (emulator, SDK); this file is the RE scoreboard. Older status entries and the full narrative live in
 [../README-history.md](../README-history.md) and the per-topic `*-history.md` files.
 
@@ -86,13 +86,13 @@ See [../sdk/README.md](../sdk/README.md) and [../sdk/loader/README.md](../sdk/lo
   top VDC5 plane with touch input), get a 448 KB heap, and (ABI v4) tap RX audio.
 - Example apps, all live-tested in the emulator: `hello-gui` (firmware dialog), `about-box`, `cube`
   (spinning 3D cube), `minesweeper` (App 3, playable 10×10), `sstv-rx` (App 4, Scottie/Martin SSTV
-  receiver decoding to an image).
+  receiver decoding to an image), `rade-rx` (RADE V2 digital voice both ways).
 
 ## Open / next
 
-- **Phase 0 on real hardware** — a live SD-card firmware-update test of a repacked `.dat` on the actual
-  radio (`sdk/roadmap.md` Phase 0 payoff), and then running the SDK loader there. Nothing in `sdk/` has
-  run on real hardware yet; it is all emulator-tested.
+- **Phase 0 on real hardware** — done on one IC-7300 (30 December 2026): the radio's own SD updater installed a
+  repacked `.dat`, and the SDK loader, `rade-rx` and `mictest2` ran there, `rade-rx` also in a contact on the air. The rest of
+  `sdk/` has only been tested in the emulator. See [What has been tried](../README.md#what-has-been-tried).
 - `-icount` stall on heavy SD mounts (use `--icount off` for SD work).
 - The CI-V `27 00` scope-waveform output and fixed-mode (VFO-offset) scope behaviour are not yet checked
   against the fake FPGA.

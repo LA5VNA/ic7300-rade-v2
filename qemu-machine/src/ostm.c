@@ -101,6 +101,30 @@ static uint32_t rza1h_ostm_cnt(RZA1HOstmState *s)
     return (uint32_t)muldiv64(elapsed_ns, OSTM_FREQ_HZ, NANOSECONDS_PER_SECOND);
 }
 
+/* RZA1H_OSTM_INTERVAL=1: in interval mode (CTL bit 1 clear) CNT counts down from CMP and starts again, as
+ * on the chip, where OSTM0 is the firmware's 1 ms tick. A larger number also makes each reading up to that
+ * many counts late, at random but the same every run: a real processor doesn't get there equally fast every
+ * time. Off by default: CNT is then the count since TS. */
+static uint32_t rza1h_ostm_interval_cnt(RZA1HOstmState *s)
+{
+    static int on = -1;
+    static uint32_t rnd = 1;
+    uint32_t cnt = rza1h_ostm_cnt(s);
+
+    if (on < 0) {
+        const char *e = getenv("RZA1H_OSTM_INTERVAL");
+        on = e ? atoi(e) : 0;
+    }
+    if (on <= 0 || (s->ctl & OSTM_CTL_MD1) || !s->cmp) {
+        return cnt;
+    }
+    if (on > 1) {
+        rnd = rnd * 1103515245u + 12345u;
+        cnt += (rnd >> 8) % on;
+    }
+    return s->cmp - cnt % s->cmp;
+}
+
 static uint64_t rza1h_ostm_read(void *opaque, hwaddr offset, unsigned size)
 {
     RZA1HOstmState *s = RZA1H_OSTM(opaque);
@@ -110,7 +134,7 @@ static uint64_t rza1h_ostm_read(void *opaque, hwaddr offset, unsigned size)
         return s->cmp;
     case 0x04: /* CNT -- see file comment for why this is unbounded, not
                 * "elapsed fraction of the current period towards CMP". */
-        return rza1h_ostm_cnt(s);
+        return rza1h_ostm_interval_cnt(s);
     case 0x10: /* TE -- bit 0: timer running */
         return ptimer_get_limit(s->timer) != 0 ? 1 : 0;
     case 0x20: /* CTL */

@@ -5,18 +5,18 @@ card, and start it from **MENU > SET > SD Card > Homebrew Apps**. Behind that me
 one-time **loader firmware** (`loader/`): stock v1.42 with a small loader appended, installed
 once like any firmware update. After that, installing an app is just copying a file.
 
-> **Emulator only so far.** None of this has run on a real radio. Read the warning in the
-> top-level [README](../README.md#scope) before flashing anything: you need a verified way to
+> **Mostly tried in the emulator only.** The loader, `rade-rx` and `mictest2` have run on one real radio. Read the warning in the
+> top-level [EMULATOR_AND_SDK.md](../EMULATOR_AND_SDK.md#scope) before flashing anything: you need a verified way to
 > re-flash a radio that no longer boots.
 
 ## Quick start (in the emulator)
 
-After the one-time emulator setup in the top-level README (`qemu-machine/setup.sh`, your own
+After the one-time emulator setup in [EMULATOR_AND_SDK.md](../EMULATOR_AND_SDK.md#run-the-emulator) (`qemu-machine/setup.sh`, your own
 `7300_142.dat` in `firmware/`), from the repo root:
 
 ```
 D=scratch/homebrew; mkdir -p $D
-python3 sdk/loader/build.py                                   # -> scratch/hb_loader_142.dat
+python3 sdk/loader/build.py                                   # -> scratch/hb_loader_142.dat (--tx-mic: for apps that send speech, changes the DSP program too)
 python3 qemu-machine/tools/build_flash.py scratch/hb_loader_142.dat $D/flash.bin
 python3 sdk/tools/build_app.py -o $D/HELLO.BIN sdk/examples/hello-gui/main.c
 python3 qemu-machine/tools/build_sdcard.py -o $D/sdcard.img --size-mb 128
@@ -47,21 +47,24 @@ int main(void)
   carries on normally, and resumes your code on a later UI loop pass. The radio keeps working while
   your app is up. Don't busy-wait: a loop that never yields freezes the UI.
 - The image (code, data, bss, stack) may be up to 1 MB, plus a 448 KB heap. It lives in RAM the
-  firmware never uses.
+  firmware never uses. With `build_app.py --big` it may be 1984 KB, with half the screen and no heap.
+- `build_app.py --fpu` builds the app for VFP and NEON and links newlib's math library.
 - When `main()` returns, the runtime puts everything back: the screen, input, the audio tap.
-- The loader and an app must agree on the ABI version (`hb/abi.h`, currently v4). Rebuild apps
-  when the loader changes.
+- The loader and an app must agree on the ABI version (`hb/abi.h`, currently v6; the loader also
+  runs v4 apps). Rebuild apps when the loader changes.
 
 ## API
 
 | Header | What it gives you |
 |---|---|
 | `hb/app.h` | `main()` conventions, `hb_yield()`, `hb_wait_until()`, `ui_message_box()` (firmware popup, up to 6 lines + OK) |
-| `hb/gfx.h` | A full-screen 480×272 RGB565 double-buffered canvas over the radio's UI: `hb_gfx_open/present/close`, `hb_clear`, `hb_fill_rect`, `hb_line`, `hb_fill_triangle`, `hb_text` (built-in 5×7 font, any integer scale) |
+| `hb/gfx.h` | A full-screen 480×272 RGB565 double-buffered canvas over the radio's UI: `hb_gfx_open/present/close`, `hb_clear`, `hb_fill_rect`, `hb_line`, `hb_fill_triangle`, `hb_text` (built-in 5×7 font, any integer scale). `hb_gfx_open_panel` takes the lower half only and leaves the radio's frequency and S-meter visible |
 | `hb/input.h` | Touch in screen pixels (`hb_touch_read`), front-panel keys (`hb_key_down`), a ms clock |
 | `hb/heap.h` | `hb_malloc` / `hb_calloc` / `hb_realloc` / `hb_free` |
-| `hb/audio.h` | Receive audio, 12 kHz mono int16, gap-filled (`hb_audio_open/read/close`) |
-| `hb/math.h` | `hb_sinf`, `hb_cosf` (there is no libm) |
+| `hb/audio.h` | Receive audio, 12 or 8 kHz mono int16, gap-filled (`hb_audio_open/read/close`); play 8 kHz audio to the speaker (`hb_speaker_open/write/close`); mute the receiver (`hb_rx_mute`) |
+| `hb/tx.h` | Transmit your own 8 kHz audio; the loader always releases the transmitter ([`api/transmit.md`](api/transmit.md)) |
+| `hb/wav.h` | Load a 16-bit mono WAV file from the SD card |
+| `hb/math.h` | `hb_sinf`, `hb_cosf` (for apps built without `--fpu`, which have no libm) |
 | `hb/abi.h`, `hb/firmware.h` | The loader ABI and the stock-firmware addresses the runtime uses (1.42 only) |
 
 No libc beyond what `runtime/libc.c` provides. Build with `sdk/tools/build_app.py`, which needs
@@ -76,6 +79,8 @@ No libc beyond what `runtime/libc.c` provides. Build with `sdk/tools/build_app.p
 | [`cube`](examples/cube/) | The graphics canvas and touch: a spinning, shaded 3D cube |
 | [`minesweeper`](examples/minesweeper/) | A full touch game drawn as raw raster, with text and keys |
 | [`sstv-rx`](examples/sstv-rx/) | The audio tap: a Scottie/Martin SSTV receiver |
+| [`rade-rx`](examples/rade-rx/) | RADE V2 digital voice, both ways, with PTT and call sign: a big app with neural networks that swaps its weights from the card |
+| [`mictest2`](examples/mictest2/) | Measures whether apps get the microphone. Never transmits by itself |
 
 `civ-hello-world`, `sd-card-app` and `homebrew-apps-menu` are the earlier proofs of concept the
 loader replaced. They're kept for the record; don't start new work from them.

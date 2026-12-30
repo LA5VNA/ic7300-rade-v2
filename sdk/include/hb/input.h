@@ -16,7 +16,8 @@ typedef struct {
 
 void hb_touch_read(hb_touch *t);
 
-/* Front-panel keys: true while the key is held. Keys are bit indices into the front panel's
+/* Front-panel keys: true while the key is held. While the app has sound open (hb/audio.h) a press
+ * that came and went since the last call counts too, for half a second. Keys are bit indices into the front panel's
  * 40-bit key field (notes/front-panel-report.md, "Key-code table"). While the app has grabbed
  * input the radio ignores them; otherwise it reacts to them too. POWER is not readable. The
  * dials are never grabbed. */
@@ -51,5 +52,10 @@ bool hb_key_down(int key);
 
 /* Milliseconds since the radio started (the RTOS tick; wraps after ~49 days). */
 uint32_t hb_millis(void);
+
+/* A clock for measuring short times: 32 counts per microsecond, wraps after 134 s. Runs while the app has
+ * sound open, and is right to the nearest count then. */
+#define HB_CLOCK_MS 32000u
+uint32_t hb_clock(void);
 
 #endif

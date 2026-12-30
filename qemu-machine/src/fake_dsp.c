@@ -94,11 +94,24 @@ static uint32_t hexval(char c)
 }
 
 /* DSP 0xE0 handler (0x11804728): bit0 = half, bits 2..1 = record (2 and 3 both = DSP Data).
- * Bytes 2..0 = 3 ASCII chars, low nibble of byte 3 = hex value of the 4th, class stays F. */
+ * Bytes 2..0 = 3 ASCII chars, low nibble of byte 3 = hex value of the 4th, class stays F.
+ * RZA1H_DSP_MIC=1 bumps the DSP Program tag to the mic-patch version (3.13, as
+ * sdk/loader/build.py --tx-mic does), so apps' hb_mic_while_tx() sees the patched radio.
+ * Use it with a --tx-mic flash: the start-up check wants 3.13 there. */
 static void identity_reply(FakeDsp *d, uint32_t w)
 {
     unsigned rec = (w >> 1) & 3;
-    const char *t = dsp_version_tag[rec > 2 ? 2 : rec] + ((w & 1) ? 4 : 0);
+    char tag[9];
+    static int mic = -1;
+
+    if (mic < 0) {
+        mic = getenv("RZA1H_DSP_MIC") && atoi(getenv("RZA1H_DSP_MIC"));
+    }
+    memcpy(tag, dsp_version_tag[rec > 2 ? 2 : rec], sizeof tag);
+    if (mic && rec == 0) {
+        tag[2] = '3';                /* "31101070" -> "31301070": DSP Program 3.11 -> 3.13 */
+    }
+    const char *t = tag + ((w & 1) ? 4 : 0);
 
     d->c_word[6] = 0xF0000000 | (hexval(t[3]) << 24) |
                    ((uint32_t)(uint8_t)t[0] << 16) | ((uint32_t)(uint8_t)t[1] << 8) |
@@ -133,6 +146,7 @@ static uint32_t freq_merge(uint32_t f, uint32_t w)
 
 /* A command's effect on the DSP state (the handler). */
 uint8_t fake_dsp_mode = 0xff;
+uint32_t fake_dsp_cmd0;
 
 static void apply(FakeDsp *d, uint32_t w)
 {
@@ -140,6 +154,9 @@ static void apply(FakeDsp *d, uint32_t w)
 
     d->p[op] = w;
     switch (op) {
+    case 0x00:
+        fake_dsp_cmd0 = w;
+        break;
     case 0x10:
         d->rx_freq_hz = freq_merge(d->rx_freq_hz, w);
         break;

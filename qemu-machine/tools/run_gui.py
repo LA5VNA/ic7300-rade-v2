@@ -101,6 +101,8 @@ def main():
     ap.add_argument("--fmt-file", help="RZA1H_FMT_FILE: stimulus file for DX_FMT L (demod "
                     "output: RTTY decode scope, CTCSS detector)")
     ap.add_argument("--mic-file", help="RZA1H_MIC_FILE: stimulus file for DX_REC R (mic)")
+    ap.add_argument("--out-file", help="RZA1H_AF_OUT_FILE: record DR_AF to a 48 kHz stereo WAV "
+                    "(L = speaker, R = audio to the transmitter)")
     ap.add_argument("--af", type=lambda x: int(x, 0),
                      help="RZA1H_FP_AF: front-panel AF pot position at power-on (0..255)")
     ap.add_argument("--rfsql", type=lambda x: int(x, 0),
@@ -149,7 +151,8 @@ def main():
     if args.noise is not None:
         env["RZA1H_AF_NOISE"] = args.noise
     for knob, val in (("RZA1H_AF_FILE", args.af_file), ("RZA1H_FMT_FILE", args.fmt_file),
-                      ("RZA1H_MIC_FILE", args.mic_file)):
+                      ("RZA1H_MIC_FILE", args.mic_file),
+                      ("RZA1H_AF_OUT_FILE", args.out_file)):
         if val is not None:
             env[knob] = val
     if args.af is not None:

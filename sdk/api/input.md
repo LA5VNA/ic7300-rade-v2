@@ -11,7 +11,9 @@ All addresses below verified against the live Ghidra project (`body.bin`) 2026-0
 front-panel register file. While an app holds the screen (`hb_gfx_open()`), the loader skips the
 firmware's own touch and key handling so the UI underneath doesn't react. Live-tested with
 `sdk/examples/cube/`. `hb_key_down(HB_KEY_…)` reads a front-panel key's live bit (the key
-names are from `notes/front-panel-report.md`'s key-code table). `sdk/examples/minesweeper/`
+names are from `notes/front-panel-report.md`'s key-code table). While the app has sound open, the tick ISR
+watches the keys as well, so a press shorter than one pass of the app's loop isn't lost (2026-12-24; drawing a
+full screen takes 33 ms, and 5 ms presses during it were lost 40 of 40 times before). `sdk/examples/minesweeper/`
 quits on EXIT, and the test checks the press doesn't reach the picker afterwards. The dials
 aren't wrapped yet, and aren't grabbed either. `notes/front-panel-report.md` has the full
 field and key tables. (The sections below predate

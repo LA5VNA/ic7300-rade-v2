@@ -415,7 +415,7 @@ Results:
 What this does and doesn't prove: it exercises LZSS round-trip + MD5 fixup + base-loader body
 decompression against a genuine repacked container end to end. It does NOT exercise the SD-card *update
 flow's* own acceptance path (that reads the .dat off a FAT card, checks the MD5, and writes flash) — that
-check runs only on real hardware and is the remaining part of `sdk/roadmap.md` Phase 0. `flash_image.py`
+check was the remaining part of `sdk/roadmap.md` Phase 0 (since done, in the emulator and on one radio; see below). `flash_image.py`
 drops the container's body slot straight into flash, which is what the loader boots from, so the update
 flow's write step is bypassed in the emulator.
 
@@ -442,5 +442,4 @@ Full procedure: repack with `tools/icom_fw` (here: `1.42`→`9.99` at body offse
   boot's `power_state_dispatch` sees WRCSR.WOVF and clears it.
 - After the watchdog reset the boot loader picks slot B and the radio runs the modified image:
   splash `9.99`, VERSION "Main CPU: 9.99".
-So the whole acceptance path runs in the emulator; what's left for Phase 0 is doing it on the
-real radio.
+So the whole acceptance path runs in the emulator. It has since worked on one real radio too (30 December 2026).

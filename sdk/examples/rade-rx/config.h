@@ -1,0 +1,23 @@
+/* Opus' config.h for the RADE receiver on the radio: Cortex-A9 with NEON, int8 weights. */
+#define DISABLE_DEBUG_FLOAT 1
+#define ENABLE_RES24 1
+#define FLOAT_APPROX 1
+#define HAVE_LRINT 1
+#define HAVE_LRINTF 1
+#define HAVE_STDINT_H 1
+#define HAVE_STDIO_H 1
+#define HAVE_STDLIB_H 1
+#define OPUS_ARM_INLINE_ASM 1
+#define OPUS_ARM_INLINE_EDSP 1
+#define OPUS_ARM_INLINE_MEDIA 1
+#define OPUS_ARM_INLINE_NEON 1
+#define OPUS_ARM_MAY_HAVE_EDSP 1
+#define OPUS_ARM_MAY_HAVE_MEDIA 1
+#define OPUS_ARM_MAY_HAVE_NEON 1
+#define OPUS_ARM_MAY_HAVE_NEON_INTR 1
+#define OPUS_ARM_PRESUME_EDSP 1
+#define OPUS_ARM_PRESUME_MEDIA 1
+#define OPUS_ARM_PRESUME_NEON 1
+#define OPUS_ARM_PRESUME_NEON_INTR 1
+#define OPUS_BUILD /**/
+#define VAR_ARRAYS 1

@@ -11,4 +11,11 @@ struct hb_loader_api *hb__runtime_api(void);
  * hb_gfx_close, so an app that forgets to close still gives the screen back. */
 extern void (*hb__cleanup)(void);
 
+/* Called from the audio ISR: remembers keys for hb_key_down(). */
+void hb__keys_isr(void);
+
+/* A red bar with this text across the top of the screen, at once and in every frame the app
+ * presents until it is called with NULL. The text must stay valid. */
+void hb__gfx_banner(const char *text);
+
 #endif

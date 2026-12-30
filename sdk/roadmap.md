@@ -53,7 +53,8 @@ goal (a) forever after" gets the goal (a) experience on a foundation that's alre
 
 ## What's still genuinely unconfirmed (don't overclaim past this)
 
-- **Not yet tested live.** Everything above is a static-analysis conclusion — a real end-to-end test
+- **Update, 30 December 2026: tested live on one IC-7300.** The radio accepted and booted a modified image
+  ([What has been tried](../README.md#what-has-been-tried)). The original text: Everything above is a static-analysis conclusion — a real end-to-end test
   (build a minimally-modified `body.bin`, repackage it with a self-computed MD5, and get a real IC-7300 to
   accept and boot it) has not been attempted. This is the single highest-value next milestone: it's cheap
   to attempt and would convert "the security model appears absent" into "we did it."
@@ -72,8 +73,8 @@ goal (a) forever after" gets the goal (a) experience on a foundation that's alre
   recomputes the update mechanism's own MD5 over the correct checksummed region, leaves every other byte
   untouched). Round-trip-verified against all 10 real releases (`tools/verify_pack.py`) — patch bytes at
   the start/middle/end of a real body plus a length-changing append, repack, re-parse, confirm the body
-  comes back exactly and nothing else in the container moved. See `tools/README.md` for usage. **Not yet
-  tested against real hardware** — this fills the tooling gap Phase 0 needed, not Phase 0 itself.
+  comes back exactly and nothing else in the container moved. See `tools/README.md` for usage. **Not
+  tested against real hardware when this was written** (it has been since, on one radio) — this fills the tooling gap Phase 0 needed, not Phase 0 itself.
 - **The "app" injection point/API design is still an open design question**, not just an engineering one —
   see the roadmap below.
 
@@ -89,7 +90,7 @@ compressor gap is now filled, see above), and attempt a real SD-card update on r
 the radio accepts and boots the modified image. This single test either confirms the whole reframing above
 or surfaces a check none of the static analysis found — genuinely worth knowing before investing further.
 **Needs**: real hardware access (already available — this isn't gated on JTAG). **The tooling side of this
-phase is done**; only the live hardware test itself remains.
+phase is done**, and the live test has been done on one radio (30 December 2026).
 
 **2026-09-24 — the emulator half of this test now passes end to end.** Took a real `7300_142.dat`,
 `cli.py unpack`ed it, changed the version display literal `IC-7300 Ver\x001.42` → `...\x009.99` (a same-
@@ -102,7 +103,7 @@ build, and the edited string reads back live in guest RAM at 0x20069674 (`IC-730
 the recompressed body decompressed correctly at boot. This exercises the entire unpack→edit→repack→boot
 path (LZSS round-trip + MD5 fixup + base-loader body decompression) against a genuine repacked container;
 what it can't cover is the SD-card *update flow's* own acceptance check on real hardware — that, and only
-that, is what the live test above still adds. Repro artifacts + procedure: `notes/firmware-update.md`.
+that, is what the live test above adds. Repro artifacts + procedure: `notes/firmware-update.md`.
 
 ### Phase 1 — remaining tooling
 - ~~`tools/icom_fw`: add `lzss.compress()`/`container.pack()`~~ — done, see above.

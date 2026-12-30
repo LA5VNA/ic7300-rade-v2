@@ -29,7 +29,7 @@ python3 sdk/examples/civ-hello-world/build.py
 ```
 
 This does **not** touch the SD-card update flow's own MD5/flash-write acceptance path — that's
-still real-hardware-only, per `sdk/roadmap.md`'s Phase 0 status. What's tested here is that the
+not tried with this example (the loader has been through it, see `sdk/roadmap.md`'s Phase 0). What's tested here is that the
 hook mechanism itself — a one-instruction retarget plus appended code, applied through this
 project's own `tools/icom_fw` packer — boots and runs correctly.
 

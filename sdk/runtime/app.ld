@@ -1,6 +1,6 @@
 /* APP.BIN layout: header first, then code/data; bss and the app stack follow, not stored in
  * the file. Everything must fit in HB_APP_REGION (sdk/include/hb/abi.h). */
-MEMORY { APP (rwx) : ORIGIN = 0x20610000, LENGTH = 1M }
+MEMORY { APP (rwx) : ORIGIN = 0x20610000, LENGTH = HB_REGION }
 
 ENTRY(_hb_start)
 
@@ -23,7 +23,7 @@ SECTIONS
 
     .stack (NOLOAD) : {
         . = ALIGN(8);
-        . += 16K;
+        . += HB_STACK;
         __hb_stack_top = .;
     } > APP
 

@@ -9,7 +9,7 @@ Research and design: [`../../sstv-app-design.md`](../../sstv-app-design.md).
 ![The project's Scottie 2 test card, decoded in the emulator](screenshots/done.png)
 
 **Status:** runs in the emulator; not yet tried on hardware. It needs the loader built
-from this tree (ABI v4, audio hook), so flash `sdk/loader/`'s output again.
+from this tree (ABI v6), so flash `sdk/loader/`'s output again.
 
 ## Files
 
@@ -54,7 +54,7 @@ overruns). Each lost block shifted the rest of its line by 9 samples, about 3 pi
 image was recognisable but speckled: PSNR 19.6 dB against the PC decode, and a simulation
 with 0.4% dropped blocks on the PC gives 19.4 dB. A median filter doesn't help, because the
 damage is timing, not spikes. So the runtime's audio ISR (`sdk/runtime/audio.c`) now tracks
-the earliest time each block can arrive against OSTM0. A lost block shows up as a whole block
+the earliest time each block can arrive against the runtime's own clock (`hb_clock()`). A lost block shows up as a whole block
 of lateness, and gets filled with 9 interpolated samples. After that, `audio_continuity.py`
 finds no discontinuities with a noise stimulus. `hb_audio_gaps()` counts the fills, shown
 as GAPS on screen. With gap filling, the emulator decode of the generated test card matches

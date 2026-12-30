@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""Build the homebrew loader firmware: a stock 1.42 container with sdk/loader/loader.c appended
+"""Build the homebrew loader firmware: a stock 1.42 container with sdk/loader/loader.c and tx.c appended
 and wired in. Flash the result once (SET > SD Card > Firmware Update); after that, apps are just
 .BIN files in \\homebrew\\ on the SD card (sdk/tools/build_app.py), picked from SD Card > Homebrew Apps.
 
 Usage:
-    python3 sdk/loader/build.py [container.dat] [output.dat]
+    python3 sdk/loader/build.py [--tx-mic] [container.dat] [output.dat]
 
 Defaults to $ICOM_FW_DIR/7300_142.dat (default firmware/7300_142.dat) -> scratch/hb_loader_142.dat (repo-relative).
+
+--tx-mic also changes the DSP Program in the file, so that apps get the microphone while they transmit (RADERX needs it).
+The radio then rewrites the DSP's own flash during the update as well: see dsp.py.
 
 Patches, all checked against the expected stock bytes first:
   - main_idle_loop's `bl civ_tx_pump` (0x20052f64) -> `bl hb_idle_hook` (per-pass app tick)
   - main_idle_loop's `bl ui_input_poll_tick` (0x20052f24) -> `bl hb_input_hook` (input grab)
   - ssif0_rx_pump_dx_rec's `bl ssif_rx0L_ring_push36` (0x200606d8) -> `bl hb_audio_hook`
     (RX audio for the app, ABI v4; runs in the tick ISR)
+  - main_idle_loop's `bl ptt_combine` (0x20052f48) -> `bl hb_ptt_hook` (PTT for the app, ABI v6)
+  - the `bl dsp_rx_audio` at 0x200b3304 -> `bl hb_rx_audio_hook` (received audio off the speaker, ABI v5)
   - SD CARD menu (g_settings_category_registry[0x18]): 8 -> 9 items, list pointer -> a copy
     with a "Homebrew Apps" row appended, whose catalog record's action is hb_menu_action.
     The list, label and record live in a confirmed-unused padding gap inside the image, so
@@ -35,7 +40,15 @@ SDK = HERE.parent
 REPO = SDK.parent
 FW_DIR = Path(os.environ.get("ICOM_FW_DIR", REPO / "firmware"))
 sys.path.insert(0, str(REPO / "tools"))
+sys.path.insert(0, str(HERE))
 from icom_fw.container import pack, parse  # noqa: E402
+import dsp  # noqa: E402
+
+def arm_bl(site: int, target: int) -> bytes:
+    off = (target - (site + 8)) >> 2
+    assert -(1 << 23) <= off < (1 << 23)
+    return struct.pack("<I", 0xeb000000 | (off & 0xffffff))
+
 
 BODY_BASE = 0x20005000
 LOADER_ADDR = 0x20600000
@@ -46,6 +59,13 @@ INPUT_CALL_SITE = 0x20052f24
 INPUT_CALL_ORIG = bytes.fromhex("5f73ffeb")         # bl ui_input_poll_tick (0x2002fca8)
 AUDIO_CALL_SITE = 0x200606d8
 AUDIO_CALL_ORIG = bytes.fromhex("12fdffeb")         # bl ssif_rx0L_ring_push36 (0x2005fb28)
+RXAUDIO_CALL_SITE = 0x200b3304
+RXAUDIO_CALL_ORIG = bytes.fromhex("fdfeffeb")       # bl dsp_rx_audio (0x200b2f00)
+
+DSP_VERSION_TEXT = 0x2002a4a8                      # "3.11", what the start-up check (0x2002a3c0) wants the DSP to say
+
+PTT_CALL_SITE = 0x20052f48
+PTT_CALL_ORIG = arm_bl(PTT_CALL_SITE, 0x200653c8)
 
 REGISTRY_SD_CARD = 0x20199500
 REGISTRY_ORIG_COUNT = 8
@@ -70,7 +90,7 @@ CFLAGS = [
 def compile_loader(work: Path) -> tuple[bytes, dict[str, int]]:
     elf = work / "loader.elf"
     subprocess.run(["arm-none-eabi-gcc", *CFLAGS, "-T", str(HERE / "loader.ld"),
-                    str(HERE / "loader.c"), "-lgcc", "-o", str(elf)], check=True)
+                    str(HERE / "loader.c"), str(HERE / "tx.c"), "-lgcc", "-o", str(elf)], check=True)
     blob = work / "loader.bin"
     subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", str(elf), str(blob)], check=True)
     nm = subprocess.run(["arm-none-eabi-nm", str(elf)], check=True, capture_output=True,
@@ -80,19 +100,13 @@ def compile_loader(work: Path) -> tuple[bytes, dict[str, int]]:
     return blob.read_bytes(), syms
 
 
-def arm_bl(site: int, target: int) -> bytes:
-    off = (target - (site + 8)) >> 2
-    assert -(1 << 23) <= off < (1 << 23)
-    return struct.pack("<I", 0xeb000000 | (off & 0xffffff))
-
-
-def build(container_in: Path, container_out: Path) -> None:
+def build(container_in: Path, container_out: Path, tx_mic: bool = False) -> None:
     work = HERE / "build"
     work.mkdir(exist_ok=True)
     loader, syms = compile_loader(work)
     action, idle, inp = syms["hb_menu_action"], syms["hb_idle_hook"], syms["hb_input_hook"]
-    audio = syms["hb_audio_hook"]
-    print(f"loader.c -> {len(loader)} bytes at {LOADER_ADDR:#x} "
+    audio, rx_audio, ptt = syms["hb_audio_hook"], syms["hb_rx_audio_hook"], syms["hb_ptt_hook"]
+    print(f"loader.c + tx.c -> {len(loader)} bytes at {LOADER_ADDR:#x} "
           f"(hb_menu_action {action:#x}, hb_idle_hook {idle:#x})")
 
     body = bytearray(parse(container_in.read_bytes()).body.decompressed)
@@ -110,6 +124,8 @@ def build(container_in: Path, container_out: Path) -> None:
     assert at(IDLE_CALL_SITE, 4) == IDLE_CALL_ORIG, "idle call site mismatch -- wrong version?"
     assert at(INPUT_CALL_SITE, 4) == INPUT_CALL_ORIG, "input call site mismatch -- wrong version?"
     assert at(AUDIO_CALL_SITE, 4) == AUDIO_CALL_ORIG, "audio call site mismatch -- wrong version?"
+    assert at(RXAUDIO_CALL_SITE, 4) == RXAUDIO_CALL_ORIG, "rx audio call site mismatch -- wrong version?"
+    assert at(PTT_CALL_SITE, 4) == PTT_CALL_ORIG, "ptt call site mismatch -- wrong version?"
     assert word(REGISTRY_SD_CARD) == REGISTRY_ORIG_COUNT, "SD CARD registry count mismatch"
     assert word(REGISTRY_SD_CARD + 4) == REGISTRY_ORIG_LIST, "SD CARD registry list mismatch"
     assert NEW_LABEL_ADDR + len(LABEL) <= GAP_END
@@ -119,6 +135,8 @@ def build(container_in: Path, container_out: Path) -> None:
     put(IDLE_CALL_SITE, arm_bl(IDLE_CALL_SITE, idle))
     put(INPUT_CALL_SITE, arm_bl(INPUT_CALL_SITE, inp))
     put(AUDIO_CALL_SITE, arm_bl(AUDIO_CALL_SITE, audio))
+    put(RXAUDIO_CALL_SITE, arm_bl(RXAUDIO_CALL_SITE, rx_audio))
+    put(PTT_CALL_SITE, arm_bl(PTT_CALL_SITE, ptt))
 
     new_list = at(REGISTRY_ORIG_LIST, 4 * REGISTRY_ORIG_COUNT) + struct.pack("<I", 3 | (NEW_CATALOG_INDEX << 16))
     put(NEW_LIST_ADDR, new_list)
@@ -126,16 +144,24 @@ def build(container_in: Path, container_out: Path) -> None:
     put(NEW_CATALOG_RECORD, struct.pack("<5I", action, 0, FORMAT_FLAGS, NEW_LABEL_ADDR, NEW_LABEL_ADDR))
     put(REGISTRY_SD_CARD, struct.pack("<2I", REGISTRY_ORIG_COUNT + 1, NEW_LIST_ADDR))
 
+    if tx_mic:
+        assert at(DSP_VERSION_TEXT, 5) == b"3.11\0", "DSP version text mismatch -- wrong version?"
+        put(DSP_VERSION_TEXT, dsp.VERSION)
+
     pad = LOADER_ADDR - BODY_BASE - len(body)
     assert pad > 0
     new_body = bytes(body) + bytes(pad) + loader
     out = pack(container_in.read_bytes(), new_body)
+    if tx_mic:
+        out = dsp.patch_container(out)
+        print(f"DSP Program {dsp.VERSION.decode()}: microphone for apps while they transmit")
     container_out.write_bytes(out)
     print(f"wrote {container_out} ({len(out)} bytes)")
 
 
 if __name__ == "__main__":
-    src = Path(sys.argv[1]) if len(sys.argv) > 1 else FW_DIR / "7300_142.dat"
-    dst = Path(sys.argv[2]) if len(sys.argv) > 2 else REPO / "scratch" / "hb_loader_142.dat"
+    args = [a for a in sys.argv[1:] if a != "--tx-mic"]
+    src = Path(args[0]) if args else FW_DIR / "7300_142.dat"
+    dst = Path(args[1]) if len(args) > 1 else REPO / "scratch" / "hb_loader_142.dat"
     dst.parent.mkdir(parents=True, exist_ok=True)
-    build(src, dst)
+    build(src, dst, tx_mic="--tx-mic" in sys.argv)

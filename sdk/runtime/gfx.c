@@ -14,15 +14,13 @@
 #define GR2(off) FW_VDC5_REG(FW_VDC5_GR2, off)
 #define GR3(off) FW_VDC5_REG(FW_VDC5_GR3, off)
 #define STRIDE   (HB_SCREEN_W * 2)
-#define FB_BYTES (STRIDE * HB_SCREEN_H)
+#define FB_BYTES(c) (STRIDE * (uint32_t)(c)->h)
 
-static hb_canvas g_canvas[2] = {
-    { (hb_color *)HB_FB0, HB_SCREEN_W, HB_SCREEN_H, HB_SCREEN_W },
-    { (hb_color *)HB_FB1, HB_SCREEN_W, HB_SCREEN_H, HB_SCREEN_W },
-};
+static hb_canvas g_canvas[2];            /* the same one twice for a panel */
 static int g_back;
 static bool g_open;
 static uint32_t g_flip_ms;
+static const char *g_banner;
 
 /* Write the CPU's cached pixels out to RAM, where the VDC5 reads them. Unverified on real
  * hardware (QEMU models no caches). */
@@ -46,15 +44,22 @@ static void gr3_update(uint32_t bits)
     hb_wait_until(gr3_applied, 0);
 }
 
-static bool touch_up(void *arg)
+/* Gives up after 2 s: a panel that never reports the lift must not keep the radio's keys locked. */
+static uint32_t g_close_ms;
+static bool touch_up_now(void)
 {
-    (void)arg;
     hb_touch t;
     hb_touch_read(&t);
     return !t.down;
 }
 
-bool hb_gfx_open(void)
+static bool touch_up(void *arg)
+{
+    (void)arg;
+    return touch_up_now() || hb_millis() - g_close_ms > 2000;
+}
+
+static bool open_at(uint32_t fb0, uint32_t fb1, int top, int h)
 {
     if (g_open)
         return true;
@@ -64,23 +69,29 @@ bool hb_gfx_open(void)
         ((GR2(GR_FLM3) >> 16) & 0x7fff) != STRIDE)
         return false;
 
+    g_canvas[0] = (hb_canvas){ (hb_color *)fb0, HB_SCREEN_W, h, HB_SCREEN_W };
+    g_canvas[1] = (hb_canvas){ (hb_color *)fb1, HB_SCREEN_W, h, HB_SCREEN_W };
     for (int i = 0; i < 2; i++) {
         hb_clear(&g_canvas[i], HB_BLACK);
-        dcache_clean(g_canvas[i].pixels, FB_BYTES);
+        dcache_clean(g_canvas[i].pixels, FB_BYTES(&g_canvas[i]));
     }
     GR3(GR_FLM1) = GR2(GR_FLM1);
-    GR3(GR_FLM2) = HB_FB0;
+    GR3(GR_FLM2) = fb0;
     GR3(GR_FLM3) = GR2(GR_FLM3);
     GR3(GR_FLM4) = GR2(GR_FLM4);
-    GR3(GR_FLM5) = GR2(GR_FLM5);
+    GR3(GR_FLM5) = (GR2(GR_FLM5) & ~0x07ff0000u) | (uint32_t)(h - 1) << 16;
     GR3(GR_FLM6) = GR2(GR_FLM6);
-    GR3(GR_AB2) = GR2(GR_AB2);
+    /* {first line, lines}. A panel is blended (3) like GR2 itself, opaque, so the firmware's screen
+     * shows above it; the full screen shows this plane alone (2). */
+    uint32_t area = GR2(GR_AB2) + ((uint32_t)top << 16);
+    area = (area & ~0x7ffu) | (uint32_t)h;
+    GR3(GR_AB2) = area;
     GR3(GR_AB3) = GR2(GR_AB3);
-    GR3(GR_AB4) = GR2(GR_AB2);
+    GR3(GR_AB4) = area;
     GR3(GR_AB5) = GR2(GR_AB3);
     GR3(GR_AB6) = 0;
     GR3(GR_AB7) = 0x00ff0000;                           /* opaque, no chroma key */
-    GR3(GR_AB1) = (GR3(GR_AB1) & ~0xd003u) | 2;         /* DISP_SEL = CURRENT */
+    GR3(GR_AB1) = (GR3(GR_AB1) & ~0xd003u) | (h == HB_SCREEN_H ? 2 : 3);       /* DISP_SEL */
     GR3(GR_FLM_RD) |= 1;
     g_back = 1;
     g_open = true;
@@ -88,6 +99,21 @@ bool hb_gfx_open(void)
     hb__cleanup = hb_gfx_close;
     gr3_update(0x111);
     return true;
+}
+
+#ifndef HB_BIG_APP
+bool hb_gfx_open(void)
+{
+    return open_at(HB_FB0, HB_FB1, 0, HB_SCREEN_H);
+}
+#endif
+
+bool hb_gfx_open_panel(void)
+{
+    hb_yield();                         /* out of the menu action that started the app */
+    fw_operating_mode_change_dispatch(0);       /* the main screen, with frequency and S-meter */
+    hb_yield();
+    return open_at(HB_PANEL_FB, HB_PANEL_FB, HB_SCREEN_H - HB_PANEL_H, HB_PANEL_H);
 }
 
 void hb_gfx_close(void)
@@ -100,7 +126,10 @@ void hb_gfx_close(void)
     g_open = false;
     hb__cleanup = 0;
     /* Hold the grab until the finger lifts, or the lift would land on the radio's UI. */
+    g_close_ms = hb_millis();
     hb_wait_until(touch_up, 0);
+    if (!touch_up_now())                /* the firmware ignores its keys too while this says "touched" */
+        fw_fp_regs[FW_FP_TOUCH_TAG] = 0xff;
     hb__runtime_api()->input_grab = 0;
 }
 
@@ -109,12 +138,34 @@ hb_canvas *hb_gfx_canvas(void)
     return &g_canvas[g_back];
 }
 
+#define BANNER_H 32
+
+static void draw_banner(hb_canvas *c)
+{
+    hb_fill_rect(c, 0, 0, HB_SCREEN_W, BANNER_H, HB_RGB(220, 30, 30));
+    hb_text(c, (HB_SCREEN_W - hb_text_width(g_banner, 3)) / 2, 6, g_banner, 3, HB_WHITE);
+}
+
+void hb__gfx_banner(const char *text)
+{
+    g_banner = text;
+    if (!g_open || !text)
+        return;
+    hb_canvas *c = &g_canvas[g_back ^ 1];               /* the one on the screen */
+    draw_banner(c);
+    dcache_clean(c->pixels, STRIDE * BANNER_H);
+}
+
 void hb_gfx_present(void)
 {
     if (!g_open)
         return;
     hb_canvas *c = &g_canvas[g_back];
-    dcache_clean(c->pixels, FB_BYTES);
+    if (g_banner)
+        draw_banner(c);
+    dcache_clean(c->pixels, FB_BYTES(c));
+    if (g_canvas[0].pixels == g_canvas[1].pixels)       /* a panel: this is on the screen already */
+        return;
     GR3(GR_FLM2) = (uint32_t)c->pixels;
     gr3_update(0x01);                                   /* IBUS_VEN: base takes effect at vsync */
     g_back ^= 1;

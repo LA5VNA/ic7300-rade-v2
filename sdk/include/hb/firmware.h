@@ -19,6 +19,7 @@
  * if the RPC ring is full (notes/kernel-rtos.md). */
 #define fw_file_open    FW_FN(0x200bc5f4, int, (const char *path, int flags, int *handle, void *scratch36))
 #define fw_file_read    FW_FN(0x200bc6a4, int, (int handle, void *dst, uint32_t len, int32_t *actual))
+#define fw_file_seek    FW_FN(0x200bc754, int, (int handle, uint32_t offset, int zero, int32_t *actual))
 #define fw_file_close   FW_FN(0x200bc64c, int, (int handle, int zero))
 #define fw_rpc_wait     FW_FN(0x200214b0, int, (int request, int err_select))
 #define FW_RPC_ERR_SELECT 0x46
@@ -63,8 +64,27 @@ struct fw_dirent {                      /* 0x34 bytes */
  * ssif0_rx_pump_dx_rec (0x20060614) from the tick ISR. notes/dsp-protocol.md. */
 #define fw_ssif_rx0L_ring_push36 FW_FN(0x2005fb28, void, (const int16_t *block))
 
+/* Received audio to the speaker on or off (DSP command 0x00 bit 10), called from one place
+ * (0x200b3304). The squelch works through it, and it is off while the radio plays a recording. */
+#define fw_dsp_rx_audio         FW_FN(0x200b2f00, void, (unsigned on))
+
+/* DSP command 0x00 as last sent, the copy to change, and the function that sends the copy if it differs.
+ * Bit 11 (byte 1 bit 3) turns DX_FMT L on: the firmware does that in RTTY only (0x200b1b30). */
+#define fw_dsp_cmd0_sent        (*(volatile uint32_t *)0x20414ce8)
+#define fw_dsp_cmd0_next        (*(volatile uint32_t *)0x20414c88)
+#define fw_dsp_cmd0_send        FW_FN(0x200b1140, void, (void))
+#define FW_DSP_FMT_ON           0x800u
+#define FW_DSP_RX_AUDIO         0x400u  /* bit 10, what fw_dsp_rx_audio() changes */
+/* DX_FMT L, 8 blocks of 36 samples like DX_REC's ring, and the index of the block written next */
+#define fw_ssif_rx1L_ring       ((const volatile int16_t *)0x203fc246)
+#define fw_ssif_rx1L_ring_w     (*(volatile uint8_t *)0x203fc486)
+
 /* ---- Time ------------------------------------------------------------------------------ */
 /* +1 per RTOS tick in rtos_tick_handler (0x20188084); measured 1 kHz. */
+/* MTU2 channel 3's counter: free-running, 16 bits, 32 MHz. The firmware adds 8000 to its compare
+ * register for the 250 us interrupt that moves the audio (0x20005bf4). OSTM0 is no clock: on the
+ * radio it is the 1 ms tick's interval timer (0x200b93b0) and starts again every millisecond. */
+#define fw_tcnt3                (*(volatile uint16_t *)0xfcff0210)
 #define fw_tick_ms              (*(volatile uint32_t *)0x20390a78)
 
 /* ---- VDC5 channel 0 graphics planes (sdk/runtime/gfx.c; RZ/A1H HW manual ch. 35) -------

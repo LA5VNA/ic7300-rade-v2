@@ -1,8 +1,8 @@
 # IC-7300 firmware reverse engineering — history
 
-Full narrative archive behind [README.md](README.md), which carries only the current-state
-summary. Sections below are moved verbatim from README.md, in their original order, as it grew
-past a reasonable size. Read the active README first; come here only for "how did we get here".
+Full narrative archive behind [EMULATOR_AND_SDK.md](EMULATOR_AND_SDK.md), which carries only the current-state
+summary. Sections below are moved verbatim from that file (then README.md), in their original order, as it grew
+past a reasonable size. Read EMULATOR_AND_SDK.md first; come here only for "how did we get here".
 
 ## Archived from README.md on 2026-09-24
 

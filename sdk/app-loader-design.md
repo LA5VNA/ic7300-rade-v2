@@ -319,7 +319,7 @@ borrowed dialog); the list below still applies to it unless marked.
   the RTTY decoder, and SD save/load (`notes/memory-map.md`, "RAM above the homebrew loader"). Screen
   capture and voice-TX recording weren't covered live, but were traced statically: all of their
   buffers are fixed or bounded and below `0x205dcf60` (same file, "Screen capture and voice
-  recording"). It hasn't run on hardware. **ABI v3 (same day) uses it:** a 1 MB app region,
+  recording"). The sweep hasn't run on hardware. **ABI v3 (same day) uses it:** a 1 MB app region,
   the framebuffers and a 448 KB heap, all in `0x20610000`–`0x207fffff` (`sdk/loader/README.md`).
 - **`RPC_WAIT`'s unbounded wait.** Not a timeout despite the `0x46` argument's name in earlier notes
   (corrected in `notes/kernel-rtos.md`) — a full RPC ring makes it spin forever. Because every
@@ -334,8 +334,8 @@ borrowed dialog); the list below still applies to it unless marked.
   whether the sequence added is correct. **Cacheability settled 2026-09-25:** the live translation
   table maps `0x20000000`–`0x207fffff` as normal write-back write-allocate and executable
   (`notes/memory-map.md`, "RAM layout from static analysis"), so the loader's D-clean + I-invalidate
-  and the SDK's D-clean before scan-out are both required, not optional. The sequence itself is
-  still untested on silicon.
+  and the SDK's D-clean before scan-out are both required, not optional. The loader and two
+  apps have run on one radio (30 December 2026), but the sequence has no test of its own there.
 - **`APP.BIN` content validation** — partly closed by loader v1: magic, ABI version, entry and RAM
   bounds are checked (a headerless file is refused, tested). No checksum yet, so a truncated or
   corrupted file with a valid header would still run.

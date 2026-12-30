@@ -68,8 +68,10 @@ def main() -> None:
     ap.add_argument("--sample", type=Path, default=REPO / "scratch/samples/SSTV.test.au",
                     help="12 kHz mono 16-bit .au/.wav (host_test needs 12 kHz)")
     ap.add_argument("--shots", type=Path, default=SCRATCH / "shots")
-    ap.add_argument("--boot-wait", type=float, default=30.0)
-    ap.add_argument("--timeout", type=float, default=600.0, help="wall s for the whole image")
+    ap.add_argument("--boot-wait", type=float, default=120.0,
+                    help="limit for the boot, in seconds of the radio's time")
+    ap.add_argument("--timeout", type=float, default=600.0,
+                    help="limit for the whole image, in seconds of the radio's time")
     ap.add_argument("--icount", default="shift=1",
                     help="-icount SPEC, or 'off'. Without it the guest can fall behind the "
                          "virtual clock and the tick ISR misses audio DMA buffers (~19%% of "
@@ -95,6 +97,7 @@ def main() -> None:
     for p in (lt.QMP, lt.FPS):
         Path(p).unlink(missing_ok=True)
     env = dict(os.environ, RZA1H_AF_TONE="none")
+    lock = lt.start_lock()
     proc = subprocess.Popen([
         str(lt.QEMU), "-M", "rz-a1h", "-display", "none", "-monitor", "none", "-serial", "none",
         "-kernel", str(flash),
@@ -103,36 +106,29 @@ def main() -> None:
         "-chardev", f"socket,id=fpctl,path={lt.FPS},server=on,wait=off",
         "-drive", f"if=sd,format=raw,file={card}",
     ] + ([] if args.icount == "off" else ["-icount", args.icount]), env=env, stdin=subprocess.DEVNULL,
-        stderr=open(args.log, "w") if args.log else subprocess.DEVNULL)
+        stderr=open(args.log, "w") if args.log else subprocess.DEVNULL, preexec_fn=lt.die_with_parent)
     check = lt.check
     try:
-        time.sleep(args.boot_wait)
-        emu = lt.Emu(args.shots)
+        emu = lt.boot(proc, args.shots, True, args.boot_wait)
+        lock.close()
         u32 = lambda sym: emu.word(app[sym])
 
-        emu.press("MENU")
-        emu.touch(430, 180)                     # SET
-        emu.touch(448, 170)                     # page 2/2
-        emu.touch(150, 117)                     # SD Card
-        emu.touch(448, 170, 1.0)                # page 2/3
-        emu.touch(448, 170)                     # page 3/3
-        emu.touch(150, 55, 3.0)                 # Homebrew Apps
+        lt.open_sd_card_menu(emu)
+        lt.open_picker(emu)
         check(lt.picker_labels(emu) == [b"SSTV"], "picker lists SSTV")
         print("     launching the app")
-        emu.touch(150, lt.ROW_Y[0], 1.0)
-        t0 = time.time()
-        while emu.word(api + 8) == 0 and time.time() - t0 < 90:     # SD read, slower under icount
-            time.sleep(1)
-        print(f"     app resident {time.time() - t0:.0f} s after the tap")
-        time.sleep(2)
+        t0 = emu.ms()
+        emu.touch(150, lt.ROW_Y[0], lambda: emu.word(api + 8) != 0, limit=90)     # SD read
+        print(f"     app resident {(emu.ms() - t0) / 1000:.1f} s of radio time after the tap")
+        emu.wait_for(lambda: emu.word(api + 16) == app["audio_isr"] and u32("g_samples") > 0, 10)
         emu.shot("1-listening")
 
         check(emu.word(api + 8) != 0, "app resident (idle hook set)")
         check(emu.word(api + 16) == app["audio_isr"], "audio hook installed (ABI v4)")
         s0 = u32("g_samples")
-        time.sleep(3)
+        emu.sleep(3)                            # the measurement
         s1 = u32("g_samples")
-        check(s1 > s0, f"audio flowing: {s1 - s0} samples in 3 s wall")
+        check(s1 > s0, f"audio flowing: {s1 - s0} samples in 3 s")
         def paused_sample():            # both counters at one guest instant (one QMP client)
             q = lt.qmp_open(lt.QMP)
             rd = lambda a: int(lt.qmp_cmd(q, "human-monitor-command",
@@ -144,7 +140,7 @@ def main() -> None:
             q.close()
             return v
         c0, e0, g0 = paused_sample()
-        time.sleep(8)
+        emu.sleep(8)                            # the measurement
         c1, e1, g1 = paused_sample()
         secs = ((e1 - e0) & 0xffffffff) / 32e6
         rate = (c1 - c0) / secs
@@ -157,7 +153,7 @@ def main() -> None:
             lt.qmp_cmd(s, "qom-set", path="/machine/ssif", property="af-file",
                        value=f"{args.noise.resolve()},loop")
             s.close()
-            time.sleep(20)
+            emu.sleep(20)                       # the measurement
             subprocess.run([sys.executable, str(HERE / "audio_continuity.py"), lt.QMP,
                             str(HERE / "build/app/app.elf"), str(args.noise.resolve())])
             return
@@ -167,13 +163,14 @@ def main() -> None:
         s.close()
         check("error" not in r, f"playing {sample.name} into DX_REC L")
 
-        t0, last, mid_done = time.time(), None, False
-        while time.time() - t0 < args.timeout:
-            time.sleep(5)
+        t0, last, mid_done, seen = emu.ms(), None, False, None
+        while emu.ms() - t0 < args.timeout * 1000 and emu.ms() != seen:     # stops if the radio's clock does
+            seen = emu.ms()
+            emu.wait_for(lambda: u32("g_status") in (2, 3), 5, 0.5)        # poll: a progress line every 5 s
             st, lines = u32("g_status"), u32("g_lines")
             if (st, lines // 32) != last:
                 last = (st, lines // 32)
-                print(f"     {time.time() - t0:5.0f} s  {ST_NAMES.get(st, st)}  line {lines}  "
+                print(f"     {(emu.ms() - t0) / 1000:5.0f} s  {ST_NAMES.get(st, st)}  line {lines}  "
                       f"samples {u32('g_samples')}")
             if st == 1 and lines >= 100 and not mid_done:
                 mid_done = True
@@ -200,7 +197,7 @@ def main() -> None:
         psnr = 10 * np.log10(255 ** 2 / mse) if mse else 99.0
         check(psnr > 20, f"matches host_test's decode of the file: PSNR {psnr:.1f} dB")
 
-        emu.press("EXIT", 2.0)
+        emu.press("EXIT", lambda: emu.word(api + 8) == 0 and emu.word(api + 16) == 0)
         check(emu.word(api + 8) == 0, "EXIT: app gone")
         check(emu.word(api + 16) == 0, "  ...and the audio hook cleared")
         emu.shot("4-after-exit")

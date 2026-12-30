@@ -24,6 +24,7 @@
 
 #define HB_SCREEN_W 480
 #define HB_SCREEN_H 272
+#define HB_PANEL_H  136
 
 typedef uint16_t hb_color;                      /* RGB565 */
 #define HB_RGB(r, g, b) ((hb_color)((((r) & 0xf8) << 8) | (((g) & 0xfc) << 3) | ((b) >> 3)))
@@ -35,7 +36,11 @@ typedef struct {
     int w, h, stride;
 } hb_canvas;
 
-bool hb_gfx_open(void);
+bool hb_gfx_open(void);                         /* not in --big apps: no room for its buffers */
+/* The lower half of the screen instead (y = 136..271), with the radio's main screen, frequency
+ * and S-meter, live above it. One canvas, 480x136, always the visible one: what you draw shows at once.
+ * Everything else works the same; the grab covers the whole screen. */
+bool hb_gfx_open_panel(void);
 void hb_gfx_close(void);
 hb_canvas *hb_gfx_canvas(void);                 /* the back buffer: draw here */
 void hb_gfx_present(void);

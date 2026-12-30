@@ -1,7 +1,7 @@
 # Reverse-engineering setup and workflow
 
 This is the local tooling the notes in this directory were produced with. None of it is needed to
-build or run the emulator or the SDK (see the top-level [README.md](../README.md) for those) — it
+build or run the emulator or the SDK (see [EMULATOR_AND_SDK.md](../EMULATOR_AND_SDK.md) for those) — it
 matters only if you want to reproduce or extend the static analysis.
 
 ## Firmware and reference material
@@ -9,7 +9,7 @@ matters only if you want to reproduce or extend the static analysis.
 The notes are written against the 10 official IC-7300 firmware releases (v1.11–v1.42) plus Icom's
 service and schematic manuals and the Renesas RZ/A1H SoC manual. None of that is redistributed here —
 supply your own copies. The build/verify tooling looks for the firmware `.dat` files in the directory
-given by `$ICOM_FW_DIR` (default `firmware/` at the repo root); see the README's "Firmware you supply".
+given by `$ICOM_FW_DIR` (default `firmware/` at the repo root); see "Firmware you supply" in EMULATOR_AND_SDK.md.
 
 Notes that cite a manual use a repo-relative `docs/<file>.pdf` placeholder for Icom's/Renesas's PDFs
 and `rza1.svd` for the Renesas SVD — point these at your own copies.

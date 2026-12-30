@@ -5,6 +5,7 @@
  * no free block is big enough; hb_free ignores NULL and pointers it didn't hand out.
  *
  * Bigger data can also simply be a static array: the app image itself may be up to 1 MB.
+ * Apps built with build_app.py --big have no heap; their image may be up to 1984 KB.
  */
 #ifndef HB_HEAP_H
 #define HB_HEAP_H

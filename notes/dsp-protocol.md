@@ -327,7 +327,9 @@ only make sense at 96/48 kHz. The effective sample rates are:
 
 Which slot carries the playback: `voice_play_to_dsp_tick` (0x20067458) pops 36-sample records
 (0x4c bytes, 2000-record ring) and pushes them to txL, or to txR when `FUN_2004b5d0` (byte
-DAT_2004bc58+2) is set, i.e. transmitting. The CPU sends 8 kHz as a 96 kHz stream: each sample
+DAT_2004bc58+2) is set, i.e. transmitting. That byte is the voice-TX state (0x203902cb): the state machine at 0x2004b8e8 dispatches
+1-8 and ignores higher values, but its guards run for any nonzero one (used by `sdk/loader/tx.c`,
+state 9). The CPU sends 8 kHz as a 96 kHz stream: each sample
 is written to 2 frames, then 10 zero frames follow. The DSP reads only the even frames, so it
 sees 48 kHz zero-stuffed ×6 and interpolates with its 3.6 kHz LPF (its ×0.138 gain is close to
 1/6). When nothing plays, the pops return zeros, i.e. silence.

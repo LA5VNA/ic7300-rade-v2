@@ -11,8 +11,12 @@
  *   hb_input_hook  -- replaces main_idle_loop's `bl ui_input_poll_tick`: runs it as before
  *                     unless the resident app has grabbed input (api->input_grab).
  *   hb_audio_hook  -- replaces ssif0_rx_pump_dx_rec's `bl ssif_rx0L_ring_push36` (tick ISR):
- *                     queues the RX-audio block as before, then hands it to the app's
- *                     audio_hook, if set.
+ *                     queues the RX-audio block as before, runs the transmitter (tx.c), then
+ *                     hands the block to the app's audio_hook, if set.
+ *
+ *   hb_ptt_hook    -- replaces main_idle_loop's call of the PTT combiner: runs it as before, and
+ *                     while an app has claimed PTT (api->ptt_claim) takes the operator's requests
+ *                     out of its result before the firmware acts on it.
  *
  * The picker. The firmware has no free list screen, so we borrow PLAYER SET (screen 0x63,
  * category 0x40, one stock row, deep in the voice-recorder menus): while the picker is up, its
@@ -33,12 +37,20 @@
 #define PICKER_CATEGORY     0x40
 #define NAME_MAX            13          /* 8.3 + NUL */
 
+extern const struct hb_tx_ops hb__tx_ops;       /* tx.c */
+void hb__tx_tick(void);
+bool hb__tx_ui_pass(bool app_resident);
+
 static struct hb_loader_api g_api = {
     .abi_version = HB_ABI_VERSION,
     .fw_build = HB_FW_142,
     .idle_hook = 0,
     .input_grab = 0,
     .audio_hook = 0,
+    .tx = &hb__tx_ops,
+    .rx_mute = 0,
+    .ptt_claim = 0,
+    .ptt = 0,
 };
 
 static uint32_t g_scratch[9];           /* the open RPCs' 36-byte scratch argument */
@@ -61,7 +73,7 @@ static void cache_sync(uint32_t start, uint32_t len)
 }
 
 /* Read the whole file into HB_APP_REGION in chunks, so no single file RPC has to move up to
- * 1 MB. Returns the length, or -1 on an error or a file bigger than the region. */
+ * 2 MB. Returns the length, or -1 on an error or a file bigger than the region. */
 #define READ_CHUNK          0x10000u
 
 static uint8_t g_probe;
@@ -73,7 +85,7 @@ static int32_t load_file(const char *path)
     uint32_t total = 0;
     int32_t result = -1;
     for (;;) {
-        uint32_t want = HB_APP_REGION_SIZE - total;
+        uint32_t want = HB_APP_MAX_SIZE - total;
         if (want > READ_CHUNK)
             want = READ_CHUNK;
         if (want == 0) {                /* region full: anything left means too big */
@@ -104,17 +116,18 @@ static void run_app(const char *path)
         return;                         /* an app is resident; don't load over it */
 
     int32_t len = load_file(path);
-    if (len < (int32_t)sizeof(struct hb_app_header) || len > (int32_t)HB_APP_REGION_SIZE)
+    if (len < (int32_t)sizeof(struct hb_app_header) || len > (int32_t)HB_APP_MAX_SIZE)
         return;
 
     const struct hb_app_header *h = (const struct hb_app_header *)HB_APP_REGION;
-    if (h->magic != HB_APP_MAGIC || h->abi_version != HB_ABI_VERSION)
+    if (h->magic != HB_APP_MAGIC || h->abi_version < HB_ABI_OLDEST ||
+        h->abi_version > HB_ABI_VERSION)
         return;
     if (h->entry < HB_APP_REGION + sizeof *h || h->entry >= HB_APP_REGION + (uint32_t)len ||
         (h->entry & 3))
         return;
     if (h->image_end < HB_APP_REGION + (uint32_t)len ||
-        h->image_end > HB_APP_REGION + HB_APP_REGION_SIZE)
+        h->image_end > HB_APP_REGION + HB_APP_MAX_SIZE)
         return;
 
     cache_sync(HB_APP_REGION, (uint32_t)len);
@@ -197,7 +210,7 @@ static void scan_apps(void)
             break;                                  /* end of directory (or an error) */
         g_dirent_name[sizeof g_dirent_name - 1] = 0;
         if (g_dirent.kind == FW_DIRENT_FILE && g_dirent.size >= sizeof(struct hb_app_header) &&
-            g_dirent.size <= HB_APP_REGION_SIZE)
+            g_dirent.size <= HB_APP_MAX_SIZE)
             add_app(g_dirent_name);
     }
     fw_rpc_wait(fw_dir_close(dir), FW_RPC_ERR_SELECT);
@@ -287,6 +300,58 @@ void hb_menu_action(void)
     fw_operating_mode_change_dispatch(PICKER_SCREEN);
 }
 
+/* ---- PTT --------------------------------------------------------------------------------- */
+
+#define fw_ptt_combine      FW_FN(0x200653c8, void, (void))
+#define fw_ptt_request      (*(volatile uint16_t *)0x203903f4)      /* what the firmware acts on next */
+#define fw_ptt_raw          (*(volatile uint16_t *)0x203903fc)      /* as collected in this pass */
+#define fw_send_out         (*(volatile uint8_t *)(0x203de4cc + 646))
+#define fw_tx_latch         (*(volatile uint8_t *)0x203902d4)       /* bit 5: TRANSMIT key, CI-V 1c 00 */
+#define TX_LATCH            0x20
+#define REQ_SEND            0x0020      /* PTT on the microphone, SEND on the ACC jack: one line */
+#define REQ_LATCH           0x8000
+#define REQ_VTX             0x1000      /* voice memory, and us */
+#define REQ_OPERATOR        0xe0a0      /* these two, VOX, CW and RTTY keying */
+#define KEY_TRANSMIT_REG    0x0d
+#define KEY_TRANSMIT_BIT    0x01
+
+/* Claimed, or claimed until just now and still held. Also from power-on until PTT is seen to be up: when a
+ * hanging app has made the watchdog restart the radio, the operator may still be holding it. */
+static bool g_ptt_ours = true;
+
+/* UI thread, between the combiner and the code that keys the radio, so there is no pass in which the
+ * firmware could see a request we meant to take out. */
+void hb_ptt_hook(void)
+{
+    fw_ptt_combine();
+    uint32_t raw = fw_ptt_raw, held = raw & (REQ_SEND | REQ_LATCH);
+    bool claim = g_api.idle_hook && g_api.ptt_claim;
+    if (!claim && g_ptt_ours) {         /* the app has let go, or is gone */
+        fw_tx_latch &= (uint8_t)~TX_LATCH;
+        if (!(raw & REQ_SEND))
+            g_ptt_ours = false;
+    }
+    if (claim)
+        g_ptt_ours = true;
+    g_api.ptt = claim ? held : 0;
+    if (!g_ptt_ours)
+        return;
+    /* With SEND as an output the radio pulls that line itself while it transmits, unless PTT does.
+     * It has to know that PTT does, or it would hear itself. */
+    uint32_t keep = (raw & REQ_VTX) && fw_send_out ? REQ_SEND : 0;
+    fw_ptt_request = (uint16_t)(raw & (~(uint32_t)REQ_OPERATOR | keep));
+}
+
+/* The TRANSMIT key is on/off. The firmware doesn't see it while the app has the keys. */
+static void transmit_key(void)
+{
+    static bool was;
+    bool down = fw_fp_regs[KEY_TRANSMIT_REG] & KEY_TRANSMIT_BIT;
+    if (down && !was && g_ptt_ours)
+        fw_tx_latch ^= TX_LATCH;
+    was = down;
+}
+
 void hb_idle_hook(void)
 {
     fw_civ_tx_pump();
@@ -298,7 +363,18 @@ void hb_idle_hook(void)
     else {
         g_api.input_grab = 0;           /* no app, no grab -- whatever the app left behind */
         g_api.audio_hook = 0;
+        g_api.rx_mute = 0;
+        g_api.ptt_claim = 0;
     }
+    if (hb__tx_ui_pass(g_api.idle_hook != 0) && g_ptt_ours)
+        fw_tx_latch &= (uint8_t)~TX_LATCH;      /* over: TRANSMIT has to be pressed again */
+}
+
+/* In place of the one call to fw_dsp_rx_audio: the radio asks for it all the time, so there is
+ * nothing to restore when an app lets go. */
+void hb_rx_audio_hook(unsigned on)
+{
+    fw_dsp_rx_audio(on && !g_api.rx_mute);
 }
 
 /* Runs in the tick ISR (see hb/abi.h). The stock push first, so the firmware's own reader
@@ -306,6 +382,7 @@ void hb_idle_hook(void)
 void hb_audio_hook(const int16_t *block)
 {
     fw_ssif_rx0L_ring_push36(block);
+    hb__tx_tick();
     void (*hook)(const int16_t *, uint32_t) = g_api.audio_hook;
     if (hook)
         hook(block, 36);
@@ -317,6 +394,7 @@ void hb_input_hook(void)
         fw_ui_input_poll_tick();
         return;
     }
+    transmit_key();
     /* Grabbed: the firmware sees no touch or key activity. Keep the key scanner's shadow
      * equal to the live bits, so keys held or released meanwhile don't turn into presses
      * once the grab ends. */
