@@ -3,7 +3,10 @@
 Receives RADE V2 (FreeDV's radio autoencoder) and speaks it through the radio's own speaker; press PTT and it sends
 your voice as RADE V2. No computer. It takes the lower half of the screen; the radio's frequency and S-meter stay above it.
 
-> **Tried on one radio** (30 December 2026, DSP program 3.13): receiving, sending into a dummy load, and a two-way contact on 80 m, all before the call sign check became stricter. The numbers below are from the emulator. **Sending needs a loader built with
+> **Tried on one radio**, with DSP program 3.13. This build (`f07c3fbf`), on 31 December 2026, into a dummy load at the lowest power: speech, EXIT while PTT is held, ten quick
+> presses of PTT, 2 minutes of speech without a break, and the call sign, received with another radio and shown in FreeDV. It has not been tried with an antenna.
+> An earlier build, on 30 December 2026, before the call sign check became stricter: receiving, sending into a dummy load, and a two-way contact on 80 m with a German station.
+> The numbers below are from the emulator. **Sending needs a loader built with
 > `--tx-mic`**, which also changes the DSP's program: see [`transmit.md`](../../api/transmit.md#ptt-and-the-microphone-abi-v6). With
 > another loader the app receives, and says `TALK NEEDS LOADER WITH --TX-MIC` when you press PTT.
 > Try receiving first. For sending: dummy load, lowest power.

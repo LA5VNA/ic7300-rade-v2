@@ -45,7 +45,9 @@ Exceptions — the MIT licence in LICENSE does not cover the following:
 4. A RADERX built from this repository also contains rade_c (BSD 2-Clause,
    the text in sdk/examples/rade-rx/decoder4.LICENSE) and parts of Opus (BSD
    3-Clause, LICENSES/opus.txt), and a small table from freedv-backend's
-   HRA_56_56.h (see CREDITS.md: it is also in codec2, under LGPL-2.1). Pass those notices on with it. A firmware file
+   HRA_56_56.h (see CREDITS.md: it is also in codec2, under LGPL-2.1). Those notices belong with it.
+   Don't pass on a built RADERX.BIN: the table is in it, and we don't know which
+   licence applies to the table. A firmware file
    built here contains Icom's firmware, and isn't yours or ours to pass on.
 
 5. The SSTV mode timings and VIS codes in sdk/examples/sstv-rx/ are slowrx's,

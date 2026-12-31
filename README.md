@@ -13,7 +13,7 @@ installed once as a firmware update.
 > [!CAUTION]
 > **Installing this can destroy your radio. You do it at your own risk.**
 >
-> - It has been tried on **one** radio only: into a dummy load, and in one two-way contact on 80 m.
+> - It has been tried on **one** radio only: into a dummy load, and, with an earlier build of `RADERX`, in one two-way contact on 80 m.
 > - Installing replaces the firmware of the main processor **and** the program of the radio's DSP. If the power
 >   fails while the DSP is written, the DSP may be left without a program. Icom's own file then probably doesn't
 >   repair it, and the radio needs a workshop.
@@ -22,6 +22,8 @@ installed once as a firmware update.
 > - **Not affiliated with, endorsed by or supported by Icom.** "Icom" and "IC-7300" are trademarks of Icom Inc.
 > - You need your own copy of Icom's firmware file. No Icom firmware and no finished firmware file is in this
 >   repository. Please don't share the ones you build: they contain Icom's program.
+> - **Don't share a built `RADERX.BIN` either.** It contains the table for call signs from FreeDV, and we don't know which license applies to
+>   that table (see [CREDITS.md](CREDITS.md#fetched-by-you-and-built-into-the-apps)). Point others to this repository, so that they build their own.
 
 ---
 
@@ -69,12 +71,21 @@ and license notices are preserved.
 
 ### What has been tried
 
-On one IC-7300 with firmware 1.42, on 30 December 2026, with DSP program 3.13 as this repository builds it: the
-radio's own voice recorder, ordinary receive, ordinary SSB, the microphone test (`RESULT 4: CHANGE WORKS`; only
-the app's name has changed since), and RADE V2 speech into a dummy load.
+All of it on one IC-7300 with firmware 1.42, and with DSP program 3.13 as this repository builds it.
 
-**On the air:** the same day (UTC), the same radio had a two-way RADE V2 contact on 80 m with a station in Germany, with the radio's own
-microphone. That was with DSP program 3.13 and `RADERX` as it was before the stricter call sign check.
+**This build**, `RADERX.BIN` `f07c3fbf` and `MICTEST2.BIN` `a8e5c16e` (the first digits of the checksums below), on 31 December 2026, into a
+dummy load at the lowest power. All of this worked:
+
+- `MICTEST2`: `RESULT 4: CHANGE WORKS`
+- RADE V2 speech
+- EXIT while PTT is held
+- ten quick presses of PTT
+- 2 minutes of speech without a break
+- the call sign: `LA5VNA` was received with another radio and shown in FreeDV
+
+**An earlier build**, on 30 December 2026: the radio's own voice recorder, ordinary receive, ordinary SSB, the microphone test, and RADE V2
+speech into a dummy load. The same day (UTC) the radio had a two-way RADE V2 contact on 80 m with a German station, with its own microphone.
+That was `RADERX` as it was before the stricter call sign check.
 
 Not tried on a radio:
 
@@ -83,7 +94,7 @@ Not tried on a radio:
 - installing 3.13 straight over Icom's own firmware. This radio had the faulty 3.12 in between, and that one was installed over Icom's
 - going back to Icom's firmware from 3.13
 - what happens if the power fails while installing
-- `RADERX` exactly as it is built here, with the stricter call sign check it has got since. That has been tested in the emulator only
+- this build of `RADERX` with an antenna. The contact on 80 m was with the earlier one
 
 ---
 
@@ -159,7 +170,7 @@ f07c3fbfe1c06dbbfee592898304c1ba8d1768fe294739cd973565f131c46e08  out/RADERX.BIN
 46244110ee22b3f08586a5f0a1f5ab9c7b076d9f5641fd1b1d6232a627553abe  out/RADERX.TX
 ```
 
-The first file is Icom's firmware with changes. It is yours to install, not to pass on.
+The first file is Icom's firmware with changes, and `RADERX.BIN` contains a table with an unclear license. Both are yours to install, not to pass on.
 
 ---
 
@@ -249,7 +260,8 @@ ic7300-homebrew and the additions in this repository are free software under the
 
 [NOTICE](NOTICE) lists the exceptions: the QEMU patches (GPL-2.0-or-later), material that belongs to Icom, and the
 work derived from RADE, `rade_c`, Opus and LibriSpeech. The license texts are in [`LICENSES/`](LICENSES/) and beside
-the code. Whoever passes on a built `RADERX` must pass on the notices of what is in it.
+the code. Don't pass on a built `RADERX.BIN`: we don't know which license applies to the table for call signs in it
+(see [CREDITS.md](CREDITS.md#fetched-by-you-and-built-into-the-apps)).
 
 ---
 

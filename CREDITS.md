@@ -19,7 +19,7 @@ DDSP (Engel et al., 2020). No code of theirs is used.
 
 ## Fetched by you, and built into the apps
 
-Whoever passes on a built `RADERX` must pass on these notices with it.
+These notices belong with a built `RADERX`. But don't pass on a built `RADERX.BIN`: it contains the table in the last row, and we don't know which licence applies to it.
 
 | What | Who | Version | Licence |
 |---|---|---|---|

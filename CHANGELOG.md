@@ -14,5 +14,10 @@ First version.
 - **Emulator:** the microphone's way through the DSP, PTT, and fixes in timers and sound.
 - **Documentation:** README, credits, notices, and how to transmit from an app.
 
-Tried on one IC-7300 on 30 December 2026: into a dummy load, and in a two-way RADE V2 contact on 80 m with a station in Germany, with the
-radio's own microphone. The contact was made with `RADERX` as it was before the call sign check described above; the check has been tested in the emulator only.
+Tried on one IC-7300, with DSP program 3.13:
+
+- **This build** (`RADERX.BIN` `f07c3fbf`, `MICTEST2.BIN` `a8e5c16e`), on 31 December 2026, into a dummy load at the lowest power: `MICTEST2` gave `RESULT 4`, and
+  RADE V2 speech, EXIT while PTT is held, ten quick presses of PTT and 2 minutes of speech without a break all worked. The call sign `LA5VNA` was
+  received with another radio and shown in FreeDV. This build has not been tried with an antenna.
+- **An earlier build**, on 30 December 2026: into a dummy load, and in a two-way RADE V2 contact on 80 m with a German station, with the radio's own
+  microphone. That was `RADERX` as it was before the call sign check described above.
