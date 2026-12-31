@@ -184,7 +184,8 @@ Read all of it first. Stop at the first thing that isn't as described.
 3. **Copy to the card:** `7300_313.dat` to the folder `IC-7300`, and no other `.dat` file beside it. `RADERX.BIN`, `RADERX.TX` and
    `MICTEST2.BIN` to a folder `homebrew`. Compare the checksums of the files *on the card* with those you built.
 4. **Your call sign:** make a text file `homebrew\RADERX.TXT` with one line, your own call sign: `CALL=` and then the call sign.
-   RADERX doesn't transmit without it.
+   RADERX doesn't transmit without it. In Notepad, save the file as UTF-8 or ANSI, not as "UTF-8 with BOM": then RADERX doesn't find the
+   line, and says `NO CALL= LINE`. The name must not be `RADERX.TXT.txt`; Windows may hide the last `.txt`.
 5. **Prepare the radio:** antenna and microphone off, dummy load on, steady supply. Turn the radio off and on.
 6. **Install:** MENU > SET > SD Card > Firmware Update, choose `7300_313`, and hold the last YES until the screen changes (about 6 seconds).
    **From then on, never cut the power until the frequency display is back.** The radio must say `Updating DSP/FPGA firmware` on the way,
@@ -204,7 +205,7 @@ In this order. Dummy load, lowest RF power, a frequency well inside an amateur b
 3. **Ordinary SSB** into the dummy load: TX goes off when you let PTT go, the power follows your voice.
 4. **`MICTEST2`**, from MENU > SET > SD Card > Homebrew Apps, with MENU > SET > Connectors > MOD Input > DATA OFF MOD at `MIC`. START, talk for
    10 seconds, then hold PTT and talk for 8 seconds. It must say `DSP 3.13` and `RESULT 4: CHANGE WORKS`.
-5. **`RADERX`, receiving:** USB (LSB below 10 MHz), DATA off, a filter of at least 2.4 kHz, NR, notch and COMP off. Your call sign must be at the bottom right.
+5. **`RADERX`, receiving:** USB on all bands, also on 160, 80 and 40 m: RADE always uses USB. DATA off, a filter of at least 2.4 kHz, NR, notch and COMP off. Your call sign must be at the bottom right.
 6. **`RADERX`, sending:** hold PTT, wait for the red `TX`, and talk. Peaks at `MIC` of 30-80 % are right. A second receiver with FreeDV (RADE V2) tells how it sounds.
 
 > [!TIP]

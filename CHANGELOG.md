@@ -13,6 +13,7 @@ First version.
 - **`dsp_check.py`:** the build refuses a DSP change that breaks the processor's rules, such as the one in 3.12.
 - **Emulator:** the microphone's way through the DSP, PTT, and fixes in timers and sound.
 - **Documentation:** README, credits, notices, and how to transmit from an app.
+- **Corrected on 31.12.2026:** RADE uses USB on all bands. The documents said LSB below 10 MHz, which was wrong. The apps are unchanged.
 
 Tried on one IC-7300, with DSP program 3.13:
 

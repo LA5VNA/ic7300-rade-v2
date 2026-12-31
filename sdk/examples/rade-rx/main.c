@@ -4,7 +4,7 @@
  * PTT (or the TRANSMIT key): microphone -> transmit.c -> the radio's transmitter, until PTT is let go.
  * The two sides' weights don't fit in memory together: overlay.c reads the side needed from the SD card.
  * Fills the lower half of the screen; the radio's frequency and S-meter stay live above it.
- * The radio must be in USB (LSB below 10 MHz), DATA off, filter at least 2.4 kHz.
+ * The radio must be in USB on all bands, also 160, 80 and 40 m. DATA off, filter at least 2.4 kHz.
  */
 #include <string.h>
 #include "hb/app.h"

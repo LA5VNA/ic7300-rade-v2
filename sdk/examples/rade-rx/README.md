@@ -11,7 +11,7 @@ your voice as RADE V2. No computer. It takes the lower half of the screen; the r
 > another loader the app receives, and says `TALK NEEDS LOADER WITH --TX-MIC` when you press PTT.
 > Try receiving first. For sending: dummy load, lowest power.
 
-Tune as for any FreeDV signal: USB (LSB below 10 MHz), DATA off, a filter of at least 2.4 kHz, NR and notch off, MOD INPUT
+Use USB on all bands, also on 160, 80 and 40 m: RADE always uses USB. DATA off, a filter of at least 2.4 kHz, NR and notch off, MOD INPUT
 with MIC in it.
 
 | | |
@@ -58,7 +58,7 @@ This also writes `RADERX.TX` beside it.
 | `NO CALL= LINE`, `CALL SIGN: ...` | The file has no usable call sign. The app only receives |
 | `TALK NEEDS LOADER WITH --TX-MIC` | The DSP program is not 3.13. The app only receives |
 | `SD CARD: CANNOT READ RADERX.TX` | `RADERX.TX` is missing, or is from another build than `RADERX.BIN` |
-| `SELECT A VOICE MODE, DATA OFF` | Choose USB or LSB, and turn DATA off |
+| `SELECT A VOICE MODE, DATA OFF` | Choose USB, which is right for RADE on all bands, and turn DATA off |
 | `SET MOD INPUT TO INCLUDE MIC` | MENU > SET > Connectors > MOD Input > DATA OFF MOD must have MIC in it |
 | `TX INHIBITED (BAND EDGE?)` | The radio doesn't allow transmitting here |
 | `STOPPED: FREQUENCY CHANGED`, `STOPPED AT TIME LIMIT` | The dial was turned while sending; 6 minutes have gone |
